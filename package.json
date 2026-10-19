@@ -51,11 +51,5 @@
     "vitest": "^4.1.10",
     "vue-tsc": "^3.3.8",
     "wrangler": "^4.113.0"
-  },
-  "overrides": {
-    "sharp": "^0.35.3",
-    "fast-uri": "^3.1.5",
-    "brace-expansion": "^5.0.9",
-    "undici": "^7.29.0"
   }
 }
