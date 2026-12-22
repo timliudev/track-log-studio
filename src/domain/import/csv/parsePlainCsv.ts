@@ -1,6 +1,7 @@
 import { LogSession } from '@/domain/model/LogSession'
 import type { Channel, LogMeta } from '@/domain/model/types'
 import { exportMetadataFromHeader } from '@/domain/export/metadata'
+import { newChannelData } from '@/domain/model/channelData'
 
 /**
  * CSV rows are held only while being visited. The parser makes one validation
@@ -211,7 +212,7 @@ function numberOrNaN(field: string): number {
  */
 export function parsePlainCsv(text: string, maxCells: number = MAX_PLAIN_CSV_CELLS): LogSession {
   const { schema, rowCount } = inspectCsv(text, maxCells)
-  const data = schema.columns.map(() => new Float32Array(rowCount))
+  const data = schema.columns.map((column) => newChannelData(column.name, rowCount))
   let headerSeen = false
   let targetRow = 0
 

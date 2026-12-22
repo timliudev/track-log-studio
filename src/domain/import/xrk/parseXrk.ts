@@ -23,6 +23,7 @@ import { LogSession } from '@/domain/model/LogSession'
 import type { Channel, LogMeta } from '@/domain/model/types'
 import { ecefToLla } from './ecef'
 import { inflateXrz, isZlibMagic } from './inflateXrz'
+import { newChannelData } from '@/domain/model/channelData'
 
 // --- opcode / framing constants (little-endian u16 of the 2 ASCII bytes) ---
 // '<'=0x3c 'h'=0x68 → 0x683c. (The spec appendix's 0x6863 is byte-swapped.)
@@ -636,7 +637,7 @@ function emitGps(
     course.push(c < 0 ? c + 360 : c)
   }
   const push = (name: string, vals: number[], unit: string): void => {
-    const data = new Float32Array(rowCount)
+    const data = newChannelData(name, rowCount)
     resampleOnto(axis, tcs, vals, data)
     out.push({ name: uniqueName(name), rawName: name, description: undefined, unit, data })
   }

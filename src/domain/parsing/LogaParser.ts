@@ -3,6 +3,7 @@ import { LogSession } from '@/domain/model/LogSession'
 import { canonicalName, descriptionOf } from './canonical'
 import { detectFormat } from './HeaderDetector'
 import { exportMetadataFromHeader, type ExportMetadata } from '@/domain/export/metadata'
+import { newChannelData } from '@/domain/model/channelData'
 
 /** Progress callback: receives a fraction in [0, 1]. */
 export type ParseProgress = (fraction: number) => void
@@ -78,7 +79,7 @@ export function parseLoga(
     if (lines[i].length > 0 && lines[i].trim().length > 0) rowCount++
   }
 
-  const arrays: Float32Array[] = rawColumns.map(() => new Float32Array(rowCount))
+  const arrays: Float32Array[] = rawColumns.map((raw) => newChannelData(canonicalName(raw), rowCount))
 
   // Pass 2: fill.
   const span = Math.max(1, lines.length - header.dataStartLine)

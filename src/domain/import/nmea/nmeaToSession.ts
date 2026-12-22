@@ -1,6 +1,7 @@
 import { parseNmea, type NmeaFix } from './NmeaReader'
 import { LogSession } from '@/domain/model/LogSession'
 import type { Channel } from '@/domain/model/types'
+import { float64Data } from '@/domain/model/channelData'
 import { utcDayUnwrapper } from '@/domain/model/utcDay'
 
 /** The recorded UTC time of day, in the same channels the .vbo importer emits. */
@@ -29,8 +30,8 @@ export function nmeaToSession(text: string): LogSession {
   const { fixes, exportMetadata } = parseNmea(text)
   const n = fixes.length
   const time = new Float32Array(n)
-  const lat = new Float32Array(n)
-  const lon = new Float32Array(n)
+  const lat = float64Data(n)
+  const lon = float64Data(n)
   const speed = new Float32Array(n)
   const course = new Float32Array(n)
   let createdDate: Date | null = null

@@ -32,6 +32,7 @@ import { LogSession } from '@/domain/model/LogSession'
 import type { Channel, LogMeta } from '@/domain/model/types'
 import { canonicalName, descriptionOf } from '@/domain/parsing/canonical'
 import { decodeExportMetadata, type ExportMetadata } from '@/domain/export/metadata'
+import { float64Data, newChannelData } from '@/domain/model/channelData'
 
 /** The 7 fixed VBO GPS column tokens, in order. */
 const BASE_TOKENS = ['sats', 'time', 'lat', 'long', 'velocity', 'heading', 'height'] as const
@@ -378,21 +379,21 @@ export function parseVbo(text: string, maxTextChars: number = MAX_VBO_TEXT_CHARS
   }
 
   // Parse the [data] grid into one Float32Array per column.
-  // The time column is also held in float64: Float32 steps an afternoon
-  // HHMMSS.sss value by ~16 ms.
+  // Time and positions need float64: Float32 steps an afternoon HHMMSS.sss
+  // value by ~16 ms and a longitude of 121° by ~0.8 m.
   const timeColIdx = columns.indexOf('time')
-  const timeValues = new Float64Array(timeColIdx >= 0 ? n : 0)
   let firstTimeValue: number | null = null
-  const colData: Float32Array[] = columns.map(() => new Float32Array(n))
+  const colData: Float32Array[] = columns.map((token, c) =>
+    token === 'time' || token === 'lat' || token === 'long'
+      ? float64Data(n)
+      : newChannelData(canonicalName(header[c] ?? token), n),
+  )
   for (let i = 0; i < n; i++) {
     const fields = dataLines[i].split(/\s+/)
     for (let c = 0; c < ncol; c++) {
       const v = Number(fields[c])
       colData[c][i] = Number.isFinite(v) ? v : NaN
-      if (c === timeColIdx) {
-        timeValues[i] = v
-        if (firstTimeValue === null && Number.isFinite(v)) firstTimeValue = v
-      }
+      if (c === timeColIdx && firstTimeValue === null && Number.isFinite(v)) firstTimeValue = v
     }
   }
 
@@ -426,8 +427,9 @@ export function parseVbo(text: string, maxTextChars: number = MAX_VBO_TEXT_CHARS
     const elapsed = new Float32Array(n)
     let t0Ms = 0
     let haveT0 = false
+    const timeCol = colData[timeIdx]
     for (let i = 0; i < n; i++) {
-      const parts = decodeVboTime(timeValues[i])
+      const parts = decodeVboTime(timeCol[i])
       if (!parts) {
         utcHh[i] = NaN
         utcMm[i] = NaN
@@ -460,8 +462,8 @@ export function parseVbo(text: string, maxTextChars: number = MAX_VBO_TEXT_CHARS
   const latIdx = idxOf('lat')
   const lonIdx = idxOf('long')
   if (latIdx >= 0 && lonIdx >= 0) {
-    const lat = new Float32Array(n)
-    const lon = new Float32Array(n)
+    const lat = float64Data(n)
+    const lon = float64Data(n)
     for (let i = 0; i < n; i++) {
       lat[i] = colData[latIdx][i] / 60 // exporter wrote lat * 60
       lon[i] = -colData[lonIdx][i] / 60 // exporter wrote lon * -60 (West positive)

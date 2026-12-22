@@ -331,6 +331,14 @@ describe('parseXrk — GPS records without a fix', () => {
     expect(lats(xrk(gpsRecord(1000, 0, TRACK)))[0]).toBeCloseTo(23.1, 0)
   })
 
+  it('keeps latitude and longitude in float64', () => {
+    const ecef: [number, number, number] = [-2953000.12, 5071000.34, 2488000.56]
+    const s = parseXrk(xrk(gpsRecord(1000, 3, ecef)))
+    const lla = ecefToLla(...ecef)
+    expect(s.get('GPS_Lat')!.data[0]).toBeCloseTo(lla.lat, 9)
+    expect(s.get('GPS_Lon')!.data[0]).toBeCloseTo(lla.lon, 9)
+  })
+
   it('emits no GPS channels when no record is usable', () => {
     expect(parseXrk(xrk(gpsRecord(1000, 0, ZERO))).get('GPS_Lat')).toBeUndefined()
   })

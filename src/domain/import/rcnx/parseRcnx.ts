@@ -36,6 +36,7 @@ import { unzipSync } from 'fflate'
 import { LogSession } from '@/domain/model/LogSession'
 import type { Channel, LogMeta } from '@/domain/model/types'
 import type { Database, SqlJsStatic } from 'sql.js'
+import { newChannelData } from '@/domain/model/channelData'
 
 /** Strip the trailing NUL byte(s) Qstarz appends to every ZIP entry name. */
 function stripNul(name: string): string {
@@ -386,9 +387,9 @@ export async function parseRcnx(
     const pushChannel = (name: string, data: Float32Array, unit?: string): void => {
       channels.push({ name, rawName: name, description: undefined, unit, data })
     }
-    /** Build a Float32Array channel directly from a source column. */
+    /** Build a channel directly from a source column. */
     const pushCol = (name: string, source: Column, unit?: string): void => {
-      const data = new Float32Array(rowCount)
+      const data = newChannelData(name, rowCount)
       for (let i = 0; i < rowCount; i++) data[i] = source[i]
       pushChannel(name, data, unit)
     }
