@@ -12,4 +12,9 @@ export interface Lap {
   endIdx: number
   /** Lap duration in milliseconds. */
   lapTimeMs: number
+  /** Exact boundary times on the detector's time axis, where they can differ
+   *  from the `startIdx` / `endIdx` row times (interpolated GPS crossings);
+   *  `lapTimeMs === endTimeMs - startTimeMs`. Absent for row-bounded spans. */
+  startTimeMs?: number
+  endTimeMs?: number
 }

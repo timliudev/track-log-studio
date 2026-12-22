@@ -112,6 +112,27 @@ export function planarGate(g: LapLine): PlanarGate {
   }
 }
 
+/**
+ * Time at which the segment p1 (seen at t1) -> p2 (seen at t2) meets the gate's
+ * line, linear in the two signed distances to that line. The ONE interpolation
+ * behind lap boundaries and sector boundaries. Both times are the FIRST row of
+ * the respective GPS fix (B138). A segment that does not approach the line
+ * (including the zero-length one of a fix exactly on it) gives `t2`.
+ */
+export function gateCrossingTimeMs(
+  p1: PlanarPoint,
+  p2: PlanarPoint,
+  gate: Pick<PlanarGate, 'a' | 'b'>,
+  t1: number,
+  t2: number,
+): number {
+  const d1 = cross(gate.a, gate.b, p1)
+  const d2 = cross(gate.a, gate.b, p2)
+  if (d1 === d2) return t2
+  const f = Math.min(1, Math.max(0, d1 / (d1 - d2)))
+  return t1 + f * (t2 - t1)
+}
+
 /** A single segment straddling the CURRENTLY-expected gate, passed to {@link walkLapGates}'s callback. */
 export interface GateCrossing {
   /** Index into `gates` (and the pointer position) of the gate just crossed. */
@@ -160,6 +181,18 @@ function crossesThroughSample(
 /** True when row `i` only repeats the fix first seen at row `prev` (-1 = none). */
 function isHeldFix(track: GpsTrack, prev: number, i: number): boolean {
   return prev >= 0 && track.lat[i] === track.lat[prev] && track.lon[i] === track.lon[prev]
+}
+
+/** The first row of the fix shown at row `i`, not looking back past a seam. */
+function firstRowOfFix(track: GpsTrack, i: number): number {
+  const seam = track.seamRows?.filter((row) => row <= i).pop() ?? 0
+  let first = i
+  for (let j = i - 1; j >= seam; j--) {
+    if (!track.valid[j]) continue
+    if (!isHeldFix(track, i, j)) break
+    first = j
+  }
+  return first
 }
 
 /**
@@ -225,7 +258,8 @@ export function walkLapGates(
       }
     }
     before = prev
-    prev = i
+    // A channel-detected lap can start part-way through a held fix.
+    prev = prev < 0 ? firstRowOfFix(track, i) : i
   }
 
   return gatePtr
@@ -281,6 +315,8 @@ function lapsFromCrossings(crossings: Crossing[]): Lap[] {
       startIdx: start.idx,
       endIdx: end.idx,
       lapTimeMs: end.t - start.t,
+      startTimeMs: start.t,
+      endTimeMs: end.t,
     })
   }
   return laps
@@ -356,13 +392,8 @@ function collectLineCrossings(
         const segDx = p2.x - p1.x
         const segDy = p2.y - p1.y
         const s = lineDx * segDy - lineDy * segDx
-        // Signed distance (up to a common scale) of both fixes to the line;
-        // they have opposite signs, so f in (0,1) is the crossing fraction.
-        const d1 = cross(qa, qb, p1)
-        const d2 = cross(qa, qb, p2)
-        const f = Math.min(1, Math.max(0, d1 / (d1 - d2)))
-        const t0 = timeMs[prev]
-        raw.push({ idx: i, t: t0 + f * (timeMs[i] - t0), sign: Math.sign(s) })
+        const t = gateCrossingTimeMs(p1, p2, gate, timeMs[prev], timeMs[i])
+        raw.push({ idx: i, t, sign: Math.sign(s) })
       }
     }
     before = prev
@@ -464,6 +495,8 @@ export function detectLapsByChannel(
       startIdx,
       endIdx,
       lapTimeMs: times[i + 1] - times[i],
+      startTimeMs: times[i],
+      endTimeMs: times[i + 1],
     })
   }
   return dropSeamLaps(laps, session.meta.seamRows)
