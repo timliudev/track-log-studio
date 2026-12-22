@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useFileStore } from '@/stores/fileStore'
 import { useAnalyzerStore } from '@/stores/analyzerStore'
@@ -264,6 +264,12 @@ const compositeError = ref<string | null>(null)
 /** Name of the most recently created composite record — small inline
  *  confirmation, same convention as SessionMergePanel's `mergedName`. */
 const compositeResultName = ref<string | null>(null)
+watch(
+  () => fileStore.files.length,
+  (count) => {
+    if (count === 0) compositeResultName.value = null
+  },
+)
 
 function openCompositePicker(fileId: number): void {
   const f = fileStore.files.find((x) => x.id === fileId)
@@ -1018,6 +1024,21 @@ function onDialogLeave(el: Element, done: () => void): void {
   box-shadow: var(--shadow-2);
   font-size: var(--text-md);
 }
+/* The ⓘ sits well right of the edge, so a panel hung from it ran off a phone
+   screen. With .sources static the panel anchors to .filebar instead; `top:
+   auto` keeps it just below the button. */
+@media (max-width: 640px) {
+  .sources {
+    position: static;
+  }
+  .sources-panel {
+    top: auto;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    margin-top: 6px;
+  }
+}
 .src-title {
   margin: 0 0 6px;
   font-weight: 600;
@@ -1048,15 +1069,21 @@ function onDialogLeave(el: Element, done: () => void): void {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  flex: 1;
+  /* A basis (not 0) so a narrow bar moves the chips to their own row. */
+  flex: 1 1 260px;
+  min-width: 0;
 }
 .pill {
   display: inline-flex;
+  /* A multi-session record carries more controls than a phone is wide. */
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 4px;
   padding: 3px 8px;
   border: 1px solid var(--color-border);
-  border-radius: 999px;
+  /* Not 999px: a wrapped chip would curve into its own contents. */
+  border-radius: 18px;
   font-size: var(--text-md);
   background: var(--color-bg);
 }

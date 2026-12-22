@@ -4,6 +4,7 @@ import { STATIC_CARD_IDS } from '@/domain/layout/dashboardLayout'
 
 const baseCtx: CardDataContext = {
   hasSectorGates: false,
+  hasStartFinishLine: false,
   hasAccelSegment: false,
   hasSuspensionChannel: false,
   drivetrainKind: 'mt',
@@ -55,5 +56,11 @@ describe('cardHasData', () => {
 
   it('an unknown id (e.g. a chart card id) defaults ON', () => {
     expect(cardHasData('chart-1', baseCtx)).toBe(true)
+  })
+})
+
+describe('cardHasData — sectors card stays reachable without gates', () => {
+  it('stays on while a start/finish line exists (清除全部 must not remove the card)', () => {
+    expect(cardHasData(STATIC_CARD_IDS.sectors, { ...baseCtx, hasStartFinishLine: true })).toBe(true)
   })
 })

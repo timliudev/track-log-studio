@@ -17,6 +17,10 @@ export interface CardDataContext {
    *  empty gate list means the feature hasn't been configured for this
    *  circuit yet — see AnalyzerView's `sectorStore.gates`. */
   hasSectorGates: boolean
+  /** Sectors card: a start/finish line exists, so gates can be auto-detected
+   *  or added from the card's own empty state — without this, 清除全部 would
+   *  remove the card (and the only way back to any gates) with it. */
+  hasStartFinishLine: boolean
   /** Accel-test card: the whole-session search (accelTest.ts) actually found
    *  ≥1 qualifying segment (e.g. a launch) — an empty result means there's
    *  nothing to show yet even though the feature is always "available". */
@@ -36,7 +40,7 @@ export interface CardDataContext {
 export function cardHasData(id: string, ctx: CardDataContext): boolean {
   switch (id) {
     case STATIC_CARD_IDS.sectors:
-      return ctx.hasSectorGates
+      return ctx.hasSectorGates || ctx.hasStartFinishLine
     case STATIC_CARD_IDS.accelTest:
       return ctx.hasAccelSegment
     case STATIC_CARD_IDS.suspension:
