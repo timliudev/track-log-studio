@@ -59,6 +59,15 @@ export const SEMANTIC: Readonly<Record<string, Semantic>> = {
 }
 
 /**
+ * The multiplier to apply to a channel that carries `sourceUnit`: 1 when it is
+ * already in the target unit (a re-imported .vbo holds TC_*force in g, not the
+ * ECU's mg), else the ECU scale.
+ */
+export function semanticScale(sem: Semantic, sourceUnit: string | undefined): number {
+  return sourceUnit?.toLowerCase() === sem.unit.toLowerCase() ? 1 : sem.scale
+}
+
+/**
  * ECU columns already folded into the 7 standard VBO GPS channels (so they are
  * not re-emitted as telemetry). Includes the GPS_UTC_* clock columns, which
  * feed the VBO time field and would otherwise show up as meaningless analogs.

@@ -16,10 +16,29 @@ let worker: Worker | null = null
 let nextId = 1
 const pending = new Map<number, Pending>()
 
+/**
+ * A crashed worker (or an unreadable reply) never answers: reject everything in
+ * flight and drop it, so callers show their error state and the next import
+ * starts a fresh one.
+ */
+function dropWorker(failed: Worker, reason: string): void {
+  if (worker !== failed) return
+  worker = null
+  failed.terminate()
+  const waiting = [...pending.values()]
+  pending.clear()
+  for (const p of waiting) p.reject(new Error(reason))
+}
+
 function ensureWorker(): Worker {
   if (worker) return worker
-  worker = new ParseWorker()
-  worker.onmessage = (event: MessageEvent<ParseResponse>) => {
+  const created = new ParseWorker()
+  worker = created
+  created.onerror = (event: ErrorEvent) => {
+    dropWorker(created, `Parse worker crashed${event.message ? `: ${event.message}` : ''}`)
+  }
+  created.onmessageerror = () => dropWorker(created, 'Parse worker sent an unreadable reply')
+  created.onmessage = (event: MessageEvent<ParseResponse>) => {
     const msg = event.data
     const p = pending.get(msg.id)
     if (!p) return

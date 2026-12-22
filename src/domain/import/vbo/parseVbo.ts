@@ -32,6 +32,7 @@ import { LogSession } from '@/domain/model/LogSession'
 import type { Channel, LogMeta } from '@/domain/model/types'
 import { canonicalName, descriptionOf } from '@/domain/parsing/canonical'
 import { decodeExportMetadata, type ExportMetadata } from '@/domain/export/metadata'
+import { float64Data, newChannelData } from '@/domain/model/channelData'
 
 /** The 7 fixed VBO GPS column tokens, in order. */
 const BASE_TOKENS = ['sats', 'time', 'lat', 'long', 'velocity', 'heading', 'height'] as const
@@ -378,16 +379,20 @@ export function parseVbo(text: string, maxTextChars: number = MAX_VBO_TEXT_CHARS
   }
 
   // Parse the [data] grid into one Float32Array per column.
+  // Time and positions need float64: Float32 steps an afternoon HHMMSS.sss
+  // value by ~16 ms and a longitude of 121° by ~0.8 m.
   const timeColIdx = columns.indexOf('time')
   let firstTimeValue: number | null = null
-  const colData: Float32Array[] = columns.map(() => new Float32Array(n))
+  const colData: Float32Array[] = columns.map((token, c) =>
+    token === 'time' || token === 'lat' || token === 'long'
+      ? float64Data(n)
+      : newChannelData(canonicalName(header[c] ?? token), n),
+  )
   for (let i = 0; i < n; i++) {
     const fields = dataLines[i].split(/\s+/)
     for (let c = 0; c < ncol; c++) {
       const v = Number(fields[c])
       colData[c][i] = Number.isFinite(v) ? v : NaN
-      // Keep the first finite time cell at full float64 precision (Float32
-      // storage is only ~8 ms at HHMMSS magnitudes) for the start instant.
       if (c === timeColIdx && firstTimeValue === null && Number.isFinite(v)) firstTimeValue = v
     }
   }
@@ -457,8 +462,8 @@ export function parseVbo(text: string, maxTextChars: number = MAX_VBO_TEXT_CHARS
   const latIdx = idxOf('lat')
   const lonIdx = idxOf('long')
   if (latIdx >= 0 && lonIdx >= 0) {
-    const lat = new Float32Array(n)
-    const lon = new Float32Array(n)
+    const lat = float64Data(n)
+    const lon = float64Data(n)
     for (let i = 0; i < n; i++) {
       lat[i] = colData[latIdx][i] / 60 // exporter wrote lat * 60
       lon[i] = -colData[lonIdx][i] / 60 // exporter wrote lon * -60 (West positive)
@@ -478,15 +483,33 @@ export function parseVbo(text: string, maxTextChars: number = MAX_VBO_TEXT_CHARS
   if (satsIdx >= 0) push('Satellites', 'Satellites', 'Satellites in fix', colData[satsIdx], 'count')
 
   // --- Remaining (non-base) columns → telemetry channels ---
+  // Names must be unique (LogSession looks channels up by name). The standard
+  // channels above keep theirs; a repeated one gets `_2`, `_3`, … — e.g. our
+  // own .vbo carries the source's GPS_Course next to the `heading` column.
   const baseSet = new Set<string>(BASE_TOKENS)
+  const titleAt = (c: number): string => canonicalName(header[c] ?? columns[c])
+  const used = new Set(channels.map((ch) => ch.name))
+  const claimed = new Set([...used, ...columns.map((_, c) => titleAt(c))])
+  const uniqueName = (base: string): string => {
+    let name = base
+    if (used.has(name)) {
+      let i = 2
+      while (claimed.has(`${base}_${i}`)) i++
+      name = `${base}_${i}`
+      claimed.add(name)
+    }
+    used.add(name)
+    return name
+  }
   for (let c = 0; c < ncol; c++) {
     const token = columns[c]
     if (baseSet.has(token)) continue
     // Prefer the [header] title (carries the original ECU name in the _ct
     // flavour), falling back to the column token.
     const rawName = header[c] ?? token
-    const name = canonicalName(rawName)
-    if (name === '') continue
+    const title = titleAt(c)
+    if (title === '') continue
+    const name = uniqueName(title)
     push(name, rawName, descriptionOf(rawName), colData[c], unitAt(c))
   }
 
