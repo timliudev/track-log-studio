@@ -478,15 +478,33 @@ export function parseVbo(text: string, maxTextChars: number = MAX_VBO_TEXT_CHARS
   if (satsIdx >= 0) push('Satellites', 'Satellites', 'Satellites in fix', colData[satsIdx], 'count')
 
   // --- Remaining (non-base) columns → telemetry channels ---
+  // Names must be unique (LogSession looks channels up by name). The standard
+  // channels above keep theirs; a repeated one gets `_2`, `_3`, … — e.g. our
+  // own .vbo carries the source's GPS_Course next to the `heading` column.
   const baseSet = new Set<string>(BASE_TOKENS)
+  const titleAt = (c: number): string => canonicalName(header[c] ?? columns[c])
+  const used = new Set(channels.map((ch) => ch.name))
+  const claimed = new Set([...used, ...columns.map((_, c) => titleAt(c))])
+  const uniqueName = (base: string): string => {
+    let name = base
+    if (used.has(name)) {
+      let i = 2
+      while (claimed.has(`${base}_${i}`)) i++
+      name = `${base}_${i}`
+      claimed.add(name)
+    }
+    used.add(name)
+    return name
+  }
   for (let c = 0; c < ncol; c++) {
     const token = columns[c]
     if (baseSet.has(token)) continue
     // Prefer the [header] title (carries the original ECU name in the _ct
     // flavour), falling back to the column token.
     const rawName = header[c] ?? token
-    const name = canonicalName(rawName)
-    if (name === '') continue
+    const title = titleAt(c)
+    if (title === '') continue
+    const name = uniqueName(title)
     push(name, rawName, descriptionOf(rawName), colData[c], unitAt(c))
   }
 
