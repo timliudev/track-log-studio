@@ -82,6 +82,7 @@
  * (`seamRows`), the composite record carries them on `LogMeta.seamRows`, and
  * the detectors in laps.ts drop every interval that spans one.
  */
+import { newChannelData } from '@/domain/model/channelData'
 import type { Channel } from '@/domain/model/types'
 
 /** Structural re-export so callers/tests can pass either a real LogSession or
@@ -202,7 +203,7 @@ export function buildCompositeSession(
   ]
 
   for (const name of unionNames) {
-    const data = new Float32Array(totalRows)
+    const data = newChannelData(name, totalRows)
     let rawName = name
     let description: string | undefined
     let unit: string | undefined
