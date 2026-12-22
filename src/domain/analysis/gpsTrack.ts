@@ -1,4 +1,5 @@
 import type { LogSession } from '@/domain/model/LogSession'
+import type { LogMeta } from '@/domain/model/types'
 import { makeFixResolver } from '@/domain/gps/gpsFix'
 
 export interface GpsTrack {
@@ -8,6 +9,9 @@ export interface GpsTrack {
   lon: Float64Array
   /** 1 where the sample has a valid GPS fix, else 0. */
   valid: Uint8Array
+  /** F4: composite segment seams, carried over from {@link LogMeta.seamRows}
+   *  so GPS-only consumers can respect them. Absent for ordinary sessions. */
+  seamRows?: readonly number[]
 }
 
 /**
@@ -33,7 +37,8 @@ export function extractGpsTrack(session: LogSession): GpsTrack {
       valid[i] = 1
     }
   }
-  return { lat, lon, valid }
+  const seamRows = session.meta.seamRows
+  return seamRows?.length ? { lat, lon, valid, seamRows } : { lat, lon, valid }
 }
 
 /** True if the track has at least one valid fix. */

@@ -61,6 +61,19 @@ describe('walkLapGates sampled-line crossing', () => {
   it('keeps an ordinary proper straddle as one crossing', () => {
     expect(crossCount(makeTrack([0, 0], [-1, 1])).count).toBe(1)
   })
+
+  it('counts an on-gate fix that is HELD across several rows, pinned to its first row', () => {
+    const lon = [-1, -1, -1, 0, 0, 0, 1, 1, 1]
+    expect(crossCount(makeTrack(lon.map(() => 0), lon))).toEqual({
+      count: 1,
+      crossings: [{ prevIdx: 3, idx: 3 }],
+    })
+  })
+
+  it('does not count a held same-side touch', () => {
+    const lon = [-1, -1, 0, 0, -1, -1]
+    expect(crossCount(makeTrack(lon.map(() => 0), lon)).count).toBe(0)
+  })
 })
 
 describe('detectLapsByLine', () => {
@@ -185,6 +198,26 @@ describe('detectLapsByLine fix exactly on the line (B129)', () => {
     ])
     const laps = detectLapsByLine(track, timeMs, line)
     expect(laps.map((l) => [l.startIdx, l.endIdx])).toEqual([[1, 5], [5, 10]])
+  })
+
+  it('counts on-line fixes that are held across several rows', () => {
+    const { track, timeMs } = build([
+      [[0, -1], [0, 0], [0, 1]],
+      [[0, -1], [0, 0], [0, 1]],
+      [[0, -1], [0, 0], [0, 1]],
+    ])
+    // Hold every fix for 3 rows (ECU rows faster than the GPS).
+    const n = timeMs.length * 3
+    const held = makeTrack(
+      Array.from({ length: n }, (_, i) => track.lat[Math.floor(i / 3)]),
+      Array.from({ length: n }, (_, i) => track.lon[Math.floor(i / 3)]),
+    )
+    const heldMs = Float64Array.from({ length: n }, (_, i) => (i * 10000) / 3)
+    const laps = detectLapsByLine(held, heldMs, line)
+    expect(laps.map((l) => [l.startIdx, l.endIdx, Math.round(l.lapTimeMs)])).toEqual([
+      [3, 18, 50000],
+      [18, 33, 50000],
+    ])
   })
 
   it('does not count a touch that bounces back to the same side', () => {

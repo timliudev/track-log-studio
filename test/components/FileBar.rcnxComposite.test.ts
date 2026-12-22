@@ -4,7 +4,7 @@
 // multi-session `.rcnx` into one new continuous record via a checkbox picker,
 // without disturbing the source record or phase 1's "切換場次" switch.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import FileBar from '@/components/FileBar.vue'
@@ -106,9 +106,30 @@ describe('FileBar .rcnx composite segments (F4 phase 2)', () => {
     expect(composite).toBeDefined()
     const compositeSession = fileStore.getSession(composite!.id)!
     expect(compositeSession.rowCount).toBe(5) // 3 rows from session 0 + 2 from session 1
+    // The record remembers where session 1 starts, so no lap is timed across it.
+    expect(compositeSession.meta.seamRows).toEqual([3])
+    // The record remembers where session 1 starts, so no lap is timed across it.
+    expect(compositeSession.meta.seamRows).toEqual([3])
     expect([...compositeSession.get('Time')!.data]).toEqual([0, 1000, 2000, 100_000, 101_000])
     // Lap counter kept monotonic across the seam (session 1's own [0,1] offset by session 0's max=2).
     expect([...compositeSession.get('IR_LapNumber')!.data]).toEqual([0, 1, 2, 2, 3])
+  })
+
+  it('drops the 已建立複合記錄 notice once all files are cleared', async () => {
+    const fileStore = useFileStore()
+    const id = fileStore.beginImport(new File(['PK'], 'multi.rcnx'))
+    fileStore.completeImport(id, sessionAt(0, 0), { sessions: twoSessions, sessionIndex: 0 })
+    parseFile.mockImplementation(async (_f: File, _i: string, _p: unknown, n: number) => sessionAt(n, n * 100_000))
+
+    const wrapper = mountFileBar()
+    await wrapper.find('.composite-btn').trigger('click')
+    await wrapper.findAll('.rcnx-session-check input[type="checkbox"]')[1].setValue(true)
+    await wrapper.find('.composite-confirm-btn').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.composite-result').exists()).toBe(true)
+
+    await wrapper.find('.clear-btn').trigger('click')
+    expect(wrapper.find('.composite-result').exists()).toBe(false)
   })
 
   it('disables the combine button until at least 2 sessions are checked', async () => {

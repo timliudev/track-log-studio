@@ -115,7 +115,7 @@ export function detectChannelExtrema(
   const signal = new Float64Array(idxs.length)
   for (let k = 0; k < idxs.length; k++) signal[k] = sign * values[idxs[k]]
 
-  const fullDist = cumulativeDistanceM(track.lat, track.lon, track.valid)
+  const fullDist = cumulativeDistanceM(track.lat, track.lon, track.valid, track.seamRows)
   const lapStartDist = fullDist[Math.max(0, Math.min(startIdx, fullDist.length - 1))]
 
   const peaks = findPeaks(signal, { minProminence })
@@ -163,7 +163,7 @@ export function findGlobalChannelExtremum(
     }
   }
   if (bestIdx < 0) return null
-  const fullDist = cumulativeDistanceM(track.lat, track.lon, track.valid)
+  const fullDist = cumulativeDistanceM(track.lat, track.lon, track.valid, track.seamRows)
   const lapStartDist = fullDist[Math.max(0, Math.min(startIdx, fullDist.length - 1))]
   return {
     index: bestIdx,

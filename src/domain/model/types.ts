@@ -72,4 +72,12 @@ export interface LogMeta {
    * generic `defaultLine()` placeholder. Undefined when the source has none.
    */
   readonly startFinishLine?: { a: { lat: number; lon: number }; b: { lat: number; lon: number } }
+  /**
+   * F4: set only on a composite record (several recordings joined end to end,
+   * see `sessionComposite.ts`): the ascending row indices at which each segment
+   * after the first starts. The rows on either side of a seam are not
+   * continuous in time, so nothing timed may span one — lap detection drops
+   * such intervals (`dropSeamLaps` in `laps.ts`). Absent everywhere else.
+   */
+  readonly seamRows?: readonly number[]
 }

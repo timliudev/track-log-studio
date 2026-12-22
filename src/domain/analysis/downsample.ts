@@ -3,6 +3,11 @@
  * shape of a series while reducing it to ~maxPoints points. First and last
  * points are always kept. Analysis always uses full resolution; this is only
  * for plotting.
+ *
+ * Non-finite samples are missing data: they take no part in choosing points, a
+ * bucket holding nothing else yields a gap, and every run of them at least one
+ * bucket long keeps a gap point (so the output may exceed maxPoints by the
+ * number of such runs).
  */
 export function lttb(
   x: ArrayLike<number>,
@@ -14,10 +19,9 @@ export function lttb(
     return { x: Array.from(x), y: Array.from(y) }
   }
 
-  const outX: number[] = [x[0]]
-  const outY: number[] = [y[0]]
+  const picked: number[] = [0]
   const bucketSize = (n - 2) / (maxPoints - 2)
-  let a = 0 // index of the last selected point
+  let a = 0 // index of the last selected finite point (0 until there is one)
 
   for (let i = 0; i < maxPoints - 2; i++) {
     // average point of the next bucket
@@ -27,13 +31,21 @@ export function lttb(
     let avgY = 0
     let count = 0
     for (let j = nextStart; j < nextEnd; j++) {
+      if (!Number.isFinite(y[j])) continue
       avgX += x[j]
       avgY += y[j]
       count++
     }
-    if (count === 0) count = 1
-    avgX /= count
-    avgY /= count
+    // No data ahead (or behind): stand the missing corner level with the other
+    // one, so the point farthest from it still wins.
+    const anchorY = Number.isFinite(y[a]) ? y[a] : count > 0 ? avgY / count : 0
+    if (count > 0) {
+      avgX /= count
+      avgY /= count
+    } else {
+      avgX = x[Math.min(nextStart, n - 1)]
+      avgY = anchorY
+    }
 
     // point in the current bucket forming the largest triangle
     const curStart = Math.floor(i * bucketSize) + 1
@@ -42,19 +54,31 @@ export function lttb(
     let maxIdx = curStart
     for (let j = curStart; j < curEnd; j++) {
       const area = Math.abs(
-        (x[a] - avgX) * (y[j] - y[a]) - (x[a] - x[j]) * (avgY - y[a]),
+        (x[a] - avgX) * (y[j] - anchorY) - (x[a] - x[j]) * (avgY - anchorY),
       )
+      // A NaN sample gives a NaN area, which never compares greater.
       if (area > maxArea) {
         maxArea = area
         maxIdx = j
       }
     }
-    outX.push(x[maxIdx])
-    outY.push(y[maxIdx])
-    a = maxIdx
+    picked.push(maxIdx)
+    if (Number.isFinite(y[maxIdx])) a = maxIdx
   }
 
-  outX.push(x[n - 1])
-  outY.push(y[n - 1])
-  return { x: outX, y: outY }
+  picked.push(n - 1)
+
+  // A gap about one bucket long can straddle two buckets that both have data.
+  const gaps: number[] = []
+  let p = 0
+  for (let i = 0; i < n; i++) {
+    if (Number.isFinite(y[i])) continue
+    const from = i
+    while (i + 1 < n && !Number.isFinite(y[i + 1])) i++
+    while (picked[p] < from) p++
+    if (i - from + 1 >= bucketSize && picked[p] > i) gaps.push(from)
+  }
+  const indices = gaps.length > 0 ? [...picked, ...gaps].sort((i, j) => i - j) : picked
+
+  return { x: indices.map((i) => x[i]), y: indices.map((i) => y[i]) }
 }

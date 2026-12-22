@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useFileStore } from '@/stores/fileStore'
 import { useAnalyzerStore } from '@/stores/analyzerStore'
@@ -58,8 +58,6 @@ function toggleAnalysisFile(id: number): void {
   const prevPrimary = analyzer.activeFileId
   const wasComparison = analyzer.selectedSessions.includes(id)
   const next = toggleIncludedSession(selectionState(), id)
-  applySelection(next)
-  if (wasComparison && !next.comparisonIds.includes(id)) lapStore.clearSessionSelection(id)
   // Unchecking the PRIMARY itself promotes the first comparison in its place
   // (see toggleIncludedSession) — the promoted recording's own per-lap state
   // needs to become the new primary-facet state, same migration `makePrimary`
@@ -68,12 +66,16 @@ function toggleAnalysisFile(id: number): void {
   if (id === prevPrimary && next.primaryId !== prevPrimary && next.primaryId != null) {
     lapStore.swapPrimarySession(null, next.primaryId)
   }
+  // After the swap: see useAnalyzerSelectionSync's ordering note.
+  applySelection(next)
+  if (wasComparison && !next.comparisonIds.includes(id)) lapStore.clearSessionSelection(id)
 }
 
 function makePrimary(id: number): void {
   const prevPrimary = analyzer.activeFileId
-  applySelection(promotePrimarySession(selectionState(), id))
+  // Swap first: see useAnalyzerSelectionSync's ordering note.
   if (prevPrimary != null) lapStore.swapPrimarySession(prevPrimary, id)
+  applySelection(promotePrimarySession(selectionState(), id))
 }
 
 /** File input accept list, derived from the importer registry plus .zip. */
@@ -115,8 +117,22 @@ const gpsFormats = computed(() => [
   { id: 'rcnx', ext: dotExt('rcnx') },
 ])
 
+/** Multi-session archives still waiting for a session choice, asked one at a
+ *  time: several can arrive in one pick or drop. */
+type PendingPick =
+  | { kind: 'rcnx'; id: number; file: File; sessions: RcnxSessionInfo[] }
+  | { kind: 'rcz'; id: number; file: File; sessions: RczSessionInfo[] }
+const pickQueue = shallowRef<PendingPick[]>([])
+const currentPick = computed(
+  () => pickQueue.value.find((p) => fileStore.files.some((f) => f.id === p.id)) ?? null,
+)
+
+function takePick(pick: PendingPick): void {
+  pickQueue.value = pickQueue.value.filter((p) => p !== pick)
+}
+
 /** Pending .rcnx multi-session choice, shown as a small inline picker. */
-const pendingRcnx = ref<{ id: number; file: File; sessions: RcnxSessionInfo[] } | null>(null)
+const pendingRcnx = computed(() => (currentPick.value?.kind === 'rcnx' ? currentPick.value : null))
 
 /** The session with the most WayPoints — same default as parseRcnx itself. */
 function largestSession(sessions: RcnxSessionInfo[]): RcnxSessionInfo {
@@ -216,6 +232,7 @@ async function switchRcnxSession(fileId: number, sessionIndex: number): Promise<
       lapStore.clearSelection()
       lapStore.clearExcluded()
       lapStore.clearPrimaryOffsets()
+      analyzer.resetViewWindow()
     } else {
       // Comparison recording: its cross-session selection/manual-exclusion
       // state is keyed by fileId (unlike the primary's), so only ITS entry
@@ -264,6 +281,12 @@ const compositeError = ref<string | null>(null)
 /** Name of the most recently created composite record — small inline
  *  confirmation, same convention as SessionMergePanel's `mergedName`. */
 const compositeResultName = ref<string | null>(null)
+watch(
+  () => fileStore.files.length,
+  (count) => {
+    if (count === 0) compositeResultName.value = null
+  },
+)
 
 function openCompositePicker(fileId: number): void {
   const f = fileStore.files.find((x) => x.id === fileId)
@@ -328,6 +351,7 @@ async function combineCompositeSessions(): Promise<void> {
       formatId: base.meta.formatId,
       createdDate: base.meta.createdDate,
       headerInfo,
+      seamRows: result.seamRows,
     })
 
     const sourceFile = fileStore.files.find((x) => x.id === pending.fileId)
@@ -380,7 +404,7 @@ async function importOne(file: File): Promise<void> {
     if (imp.id === 'rcnx') {
       const sessions = await inspectRcnxFile(file)
       if (sessions.length > 1) {
-        pendingRcnx.value = { id, file, sessions }
+        pickQueue.value = [...pickQueue.value, { kind: 'rcnx', id, file, sessions }]
         return
       }
       await finishRcnxImport(id, file, sessions[0]?.n ?? 0, sessions)
@@ -393,7 +417,7 @@ async function importOne(file: File): Promise<void> {
       const sessions = await inspectRczFile(file)
       if (sessions) {
         if (sessions.length > 1) {
-          pendingRcz.value = { id, file, sessions }
+          pickQueue.value = [...pickQueue.value, { kind: 'rcz', id, file, sessions }]
           return
         }
         if (sessions.length === 1) {
@@ -414,19 +438,19 @@ async function importOne(file: File): Promise<void> {
 async function choosePendingSession(n: number): Promise<void> {
   const pending = pendingRcnx.value
   if (!pending) return
-  pendingRcnx.value = null
+  takePick(pending)
   await finishRcnxImport(pending.id, pending.file, n, pending.sessions)
 }
 
 function cancelPendingRcnx(): void {
   const pending = pendingRcnx.value
   if (!pending) return
-  pendingRcnx.value = null
+  takePick(pending)
   fileStore.removeFile(pending.id)
 }
 
 /** Pending `.rcz` device-backup session choice, shown as a small inline picker. */
-const pendingRcz = ref<{ id: number; file: File; sessions: RczSessionInfo[] } | null>(null)
+const pendingRcz = computed(() => (currentPick.value?.kind === 'rcz' ? currentPick.value : null))
 
 async function finishRczImport(id: number, file: File, sessionKey: string): Promise<void> {
   try {
@@ -446,14 +470,14 @@ async function finishRczImport(id: number, file: File, sessionKey: string): Prom
 async function choosePendingRczSession(key: string): Promise<void> {
   const pending = pendingRcz.value
   if (!pending) return
-  pendingRcz.value = null
+  takePick(pending)
   await finishRczImport(pending.id, pending.file, key)
 }
 
 function cancelPendingRcz(): void {
   const pending = pendingRcz.value
   if (!pending) return
-  pendingRcz.value = null
+  takePick(pending)
   fileStore.removeFile(pending.id)
 }
 
@@ -823,7 +847,7 @@ function onDialogLeave(el: Element, done: () => void): void {
           <p class="rcnx-picker-file">{{ t('fileBar.rcnxPicker.fileLabel') }}: {{ pendingRcnx.file.name }}</p>
           <ul class="rcnx-picker-list">
             <li v-for="s in pendingRcnx.sessions" :key="s.n">
-              <button type="button" class="rcnx-session-btn" @click="choosePendingSession(s.n)">
+              <button type="button" class="rcnx-session-btn" @click="$event.detail > 1 || choosePendingSession(s.n)">
                 <span class="rcnx-session-name">
                   {{ s.trackName || t('fileBar.rcnxPicker.session', { n: s.n }) }}
                   <span v-if="s.n === largestSession(pendingRcnx.sessions).n" class="rcnx-recommended">
@@ -855,7 +879,7 @@ function onDialogLeave(el: Element, done: () => void): void {
           <p class="rcnx-picker-file">{{ t('fileBar.rcnxPicker.fileLabel') }}: {{ pendingRcz.file.name }}</p>
           <ul class="rcnx-picker-list">
             <li v-for="s in pendingRcz.sessions" :key="s.key">
-              <button type="button" class="rcnx-session-btn" @click="choosePendingRczSession(s.key)">
+              <button type="button" class="rcnx-session-btn" @click="$event.detail > 1 || choosePendingRczSession(s.key)">
                 <span class="rcnx-session-name">
                   {{ rczDateLabel(s) || s.key }}
                 </span>
@@ -1017,6 +1041,21 @@ function onDialogLeave(el: Element, done: () => void): void {
   box-shadow: var(--shadow-2);
   font-size: var(--text-md);
 }
+/* The ⓘ sits well right of the edge, so a panel hung from it ran off a phone
+   screen. With .sources static the panel anchors to .filebar instead; `top:
+   auto` keeps it just below the button. */
+@media (max-width: 640px) {
+  .sources {
+    position: static;
+  }
+  .sources-panel {
+    top: auto;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    margin-top: 6px;
+  }
+}
 .src-title {
   margin: 0 0 6px;
   font-weight: 600;
@@ -1047,15 +1086,21 @@ function onDialogLeave(el: Element, done: () => void): void {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  flex: 1;
+  /* A basis (not 0) so a narrow bar moves the chips to their own row. */
+  flex: 1 1 260px;
+  min-width: 0;
 }
 .pill {
   display: inline-flex;
+  /* A multi-session record carries more controls than a phone is wide. */
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 4px;
   padding: 3px 8px;
   border: 1px solid var(--color-border);
-  border-radius: 999px;
+  /* Not 999px: a wrapped chip would curve into its own contents. */
+  border-radius: 18px;
   font-size: var(--text-md);
   background: var(--color-bg);
 }

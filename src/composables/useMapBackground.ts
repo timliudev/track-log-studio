@@ -22,6 +22,7 @@ export function useMapBackground(): {
   settings: Ref<MapBackgroundSettings>
   image: Ref<HTMLImageElement | null>
   upload: (file: File) => Promise<string | null>
+  uploadFailed: Ref<boolean>
   setKind: (kind: MapBackgroundKind) => void
   setSatelliteKey: (key: string) => void
   nudgeImage: (dx: number, dy: number) => void
@@ -31,6 +32,7 @@ export function useMapBackground(): {
   const settings = ref(parseMapBackgroundSettings(localStorage.getItem(STORAGE_KEY)))
   const image = ref<HTMLImageElement | null>(null)
   let objectUrl: string | null = null
+  const uploadFailed = ref(false)
 
   async function loadImage(): Promise<void> {
     if (objectUrl) URL.revokeObjectURL(objectUrl)
@@ -59,8 +61,16 @@ export function useMapBackground(): {
     // still-in-use image.
     const previousId = settings.value.imageId
     const id = crypto.randomUUID()
-    const store = await database()
-    await store.put(STORE, file, id)
+    uploadFailed.value = false
+    let store: Awaited<ReturnType<typeof database>>
+    try {
+      store = await database()
+      await store.put(STORE, file, id)
+    } catch {
+      // Quota or blocked storage: the current image stays.
+      uploadFailed.value = true
+      return 'storage'
+    }
     settings.value.imageId = id
     settings.value.kind = 'image'
     settings.value.alignment = { x: 0, y: 0, scale: 1 }
@@ -73,5 +83,5 @@ export function useMapBackground(): {
   const nudgeImage = (dx: number, dy: number) => { settings.value.alignment.x += dx; settings.value.alignment.y += dy }
   const scaleImage = (factor: number) => { settings.value.alignment.scale = Math.min(8, Math.max(0.1, settings.value.alignment.scale * factor)) }
   const resetImageAlignment = () => { settings.value.alignment = { x: 0, y: 0, scale: 1 } }
-  return { settings, image, upload, setKind, setSatelliteKey, nudgeImage, scaleImage, resetImageAlignment }
+  return { settings, image, upload, uploadFailed, setKind, setSatelliteKey, nudgeImage, scaleImage, resetImageAlignment }
 }

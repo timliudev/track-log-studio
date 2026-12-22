@@ -70,7 +70,7 @@
  *     for speed) — corroborating evidence the channel is the PRIMARY signal
  *     for the role, not an ancillary one.
  *   - **−40 per matched PENALTY token** — universal penalties (`coarse`,
- *     `sim`, `target`, `limit`, `demand`: all name a MODIFIED/derived/desired
+ *     `sim`, `target`, `demand`: all name a MODIFIED/derived/desired
  *     value, not the primary measured signal) plus role-specific ones
  *     (`wheel` for speed — an individual wheel-speed sensor is a valid but
  *     inferior stand-in for the vehicle's own road speed). Soft: a penalised
@@ -80,7 +80,8 @@
  *     heuristic can never re-admit what the canonical step deliberately
  *     rejects: `ratio` for gear (a computed "gear ratio" channel must never
  *     be picked as the raw gear-position signal, matching the canonical
- *     regex's own `!label.includes('ratio')` check).
+ *     regex's own `!label.includes('ratio')` check); and `limit`/`flag` for
+ *     every role (see `isLimitOrFlag`).
  *   - **−2 × (index of the first matching token)** — a small tie-break
  *     nudge, not a tier on its own: when two candidates land in the same
  *     tier with the same bonus/penalty count, the one where the role keyword
@@ -152,6 +153,14 @@ function canonicalSpeedChannel(session: LogSession): string | null {
   return null
 }
 
+/** A rev limit, limiter or flag bit is a setting or a yes/no, never the
+ *  measured signal — never auto-chosen for any role, or a session with no real
+ *  RPM channel would pick `Fuel8.RPM_Limit` instead of showing the picker.
+ *  Matched on the channel's own names only, not its description. */
+function isLimitOrFlag(channel: Channel): boolean {
+  return tokenize(`${channel.name} ${channel.rawName}`).some((t) => /limit|^flags?$/.test(t))
+}
+
 /** Returns the first channel whose name/rawName/description matches the
  *  canonical gear regex, or null. Exported so `drivetrain.ts`'s
  *  `inferDrivetrainKind` (which additionally needs the full {@link Channel},
@@ -160,7 +169,7 @@ function canonicalSpeedChannel(session: LogSession): string | null {
 export function canonicalGearChannel(session: LogSession): Channel | undefined {
   return session.channels.find((channel) => {
     const label = `${channel.name} ${channel.rawName} ${channel.description ?? ''}`.toLowerCase()
-    return CANONICAL_GEAR_CHANNEL_RE.test(label) && !label.includes('ratio')
+    return CANONICAL_GEAR_CHANNEL_RE.test(label) && !label.includes('ratio') && !isLimitOrFlag(channel)
   })
 }
 
@@ -184,7 +193,7 @@ interface RoleKeywords {
 
 /** Modifiers that name a derived/desired/limited value rather than the
  *  primary measured signal — apply to every role. */
-const UNIVERSAL_PENALTY_TOKENS: readonly string[] = ['coarse', 'sim', 'target', 'limit', 'demand']
+const UNIVERSAL_PENALTY_TOKENS: readonly string[] = ['coarse', 'sim', 'target', 'demand']
 
 const ROLE_KEYWORDS: Readonly<Record<ChannelRole, RoleKeywords>> = {
   rpm: {
@@ -246,6 +255,7 @@ function scoreCandidate(channel: Channel, role: ChannelRole): HeuristicCandidate
   const haystackNoSep = haystackText.toLowerCase().replace(/[^a-z0-9]/g, '')
 
   for (const vetoToken of keywords.veto) if (tokens.includes(vetoToken)) return null
+  if (isLimitOrFlag(channel)) return null
 
   let bestTierScore = 0
   let firstMatchIndex = -1

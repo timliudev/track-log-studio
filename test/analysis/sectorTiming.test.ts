@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { computeSectorTimes, computeOptimalLap } from '@/domain/analysis/sectorTiming'
 import type { GpsTrack } from '@/domain/analysis/gpsTrack'
-import type { LapLine } from '@/domain/analysis/laps'
+import { detectLapsByChannel, detectLapsByLine, type LapLine } from '@/domain/analysis/laps'
+import { LogSession } from '@/domain/model/LogSession'
 import type { Lap } from '@/domain/model/Lap'
 
 /** Build a GpsTrack from lat/lon arrays, marking every sample valid by default. */
@@ -122,6 +123,105 @@ describe('computeSectorTimes', () => {
     expect(result.map((r) => r.lapIndex)).toEqual([5, 2])
     expect(result[0].complete).toBe(true)
     expect(result[1].complete).toBe(false)
+  })
+})
+
+/** Constant-speed circular circuit; GPS fixes every `gpsMs`, held on `rowMs` rows. */
+function circle(periodMs: number, laps: number, rowMs: number, gpsMs: number) {
+  const n = Math.floor((laps * periodMs) / rowMs)
+  const lat: number[] = []
+  const lon: number[] = []
+  const timeMs = new Float64Array(n)
+  for (let i = 0; i < n; i++) {
+    timeMs[i] = i * rowMs
+    const fixMs = Math.floor(timeMs[i] / gpsMs) * gpsMs
+    // Reduce modulo the period first, so identical laps get identical fixes.
+    const angle = 2 * Math.PI * ((fixMs % periodMs) / periodMs) - 0.5
+    lat.push(25 + 0.001 * Math.sin(angle))
+    lon.push(121 + 0.001 * Math.cos(angle))
+  }
+  return { track: makeTrack(lat, lon), timeMs }
+}
+
+function radial(angle: number): LapLine {
+  const at = (r: number) => ({ lat: 25 + r * Math.sin(angle), lon: 121 + r * Math.cos(angle) })
+  return { a: at(0.0008), b: at(0.0012) }
+}
+
+const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
+
+describe('sector times against interpolated lap boundaries', () => {
+  const line = radial(0)
+  const gates = [radial(2), radial(4)]
+  const rates = [
+    { name: '10 Hz', rowMs: 100, gpsMs: 100 },
+    { name: '50 Hz', rowMs: 20, gpsMs: 20 },
+    { name: 'GPS held in 32 Hz rows', rowMs: 31.25, gpsMs: 103 },
+  ]
+
+  for (const { name, rowMs, gpsMs } of rates) {
+    it(`${name}: sectors sum to the lap time and the optimal never beats a lone lap`, () => {
+      const { track, timeMs } = circle(30_047, 8, rowMs, gpsMs)
+      const laps = detectLapsByLine(track, timeMs, line)
+      expect(laps.length).toBeGreaterThanOrEqual(6)
+      const timings = computeSectorTimes(laps, track, timeMs, gates)
+      laps.forEach((l, i) => {
+        expect(sum(timings[i].sectorTimesMs)).toBeCloseTo(l.lapTimeMs, 6)
+        expect(computeOptimalLap([timings[i]], []).optimalLapMs).toBeCloseTo(l.lapTimeMs, 6)
+      })
+      const best = Math.min(...laps.map((l) => l.lapTimeMs))
+      expect(computeOptimalLap(timings, []).optimalLapMs).toBeLessThanOrEqual(best + 1e-6)
+    })
+  }
+
+  it.each([
+    { name: '10 Hz', rowMs: 100, gpsMs: 100 },
+    { name: '50 Hz', rowMs: 20, gpsMs: 20 },
+    { name: 'held', rowMs: 31.25, gpsMs: 125 },
+  ])('$name: identical laps give identical sectors', ({ rowMs, gpsMs }) => {
+    const { track, timeMs } = circle(30_000, 5, rowMs, gpsMs)
+    const laps = detectLapsByLine(track, timeMs, line)
+    expect(laps.length).toBeGreaterThanOrEqual(3)
+    const timings = computeSectorTimes(laps, track, timeMs, gates)
+    for (const t of timings) {
+      t.sectorTimesMs.forEach((v, s) => expect(v).toBeCloseTo(timings[0].sectorTimesMs[s], 5))
+    }
+  })
+
+  it('a gate on the start/finish geometry is timed exactly like the lap boundary', () => {
+    const { track, timeMs } = circle(30_047, 4, 31.25, 103)
+    const [first] = detectLapsByLine(track, timeMs, line)
+    const [second] = detectLapsByLine(track, timeMs, radial(2))
+    const [timing] = computeSectorTimes([first], track, timeMs, [radial(2)])
+    expect(timing.sectorTimesMs[0]).toBeCloseTo(second.startTimeMs! - first.startTimeMs!, 6)
+  })
+
+  it('channel-detected laps starting inside a held fix still sum to their lap time', () => {
+    const { track, timeMs } = circle(30_047, 5, 31.25, 103)
+    const counter = Array.from(timeMs, (t) => Math.floor((t + 1234) / 30_047))
+    const session = new LogSession(
+      [{ name: 'IR_LapNumber', rawName: 'IR_LapNumber', description: undefined, data: Float32Array.from(counter) }],
+      { formatId: 'superX', createdDate: null, headerInfo: {} },
+    )
+    for (const laps of [
+      detectLapsByChannel(session, timeMs),
+      detectLapsByChannel(session, timeMs, track),
+    ]) {
+      expect(laps.length).toBeGreaterThanOrEqual(3)
+      computeSectorTimes(laps, track, timeMs, gates).forEach((t, i) => {
+        expect(t.complete).toBe(true)
+        expect(t.sectorTimesMs.every((v) => v > 0)).toBe(true)
+        expect(sum(t.sectorTimesMs)).toBeCloseTo(laps[i].lapTimeMs, 6)
+      })
+    }
+  })
+
+  it('times a gate from the first row of a fix that began before the lap did', () => {
+    // Fix at lon 0 is first seen on row 0 and held; the lap starts on row 2.
+    const track = makeTrack([0, 0, 0, 0], [0, 0, 0, 1])
+    const timeMs = new Float64Array([0, 100, 200, 300])
+    const [r] = computeSectorTimes([lap(0, 2, 3)], track, timeMs, [gateAt(0.8)])
+    expect(r.sectorTimesMs).toEqual([40, 60])
   })
 })
 

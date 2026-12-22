@@ -18,6 +18,33 @@ const PREVIEW_MAX_POINTS = 400
 const DEFAULT_MAX_LAG_MS = 60_000
 const DEFAULT_STEP_MS = 100
 
+/** A speed channel whose whole recording spans less than this (km/h) carries no
+ *  signal to correlate on (e.g. GPS_Speed of a logger that never got a fix). */
+const MIN_ALIGN_SPEED_SPAN_KMH = 1
+
+function hasSpeedVariation(data: ArrayLike<number>): boolean {
+  let min = Infinity
+  let max = -Infinity
+  for (let i = 0; i < data.length; i++) {
+    const v = data[i]
+    if (!Number.isFinite(v)) continue
+    if (v < min) min = v
+    if (v > max) max = v
+    if (max - min >= MIN_ALIGN_SPEED_SPAN_KMH) return true
+  }
+  return false
+}
+
+/** The speed channel to align on: like {@link resolveSpeedChannel}, but skips a
+ *  flat/dead GPS_Speed in favour of a live Vehicle_Speed. */
+function alignSpeedChannel(session: LogSession): string | null {
+  const live = ['GPS_Speed', 'Vehicle_Speed'].find((name) => {
+    const data = session.get(name)?.data
+    return data !== undefined && hasSpeedVariation(data)
+  })
+  return live ?? resolveSpeedChannel(session)
+}
+
 /** Manual offset nudge step (ms) for the fine-tune +/- buttons. */
 export const NUDGE_STEP_MS = 100
 
@@ -97,8 +124,8 @@ export function useSessionMerge(): {
 
     const base = fileStore.getSession(baseId.value)
     const gps = fileStore.getSession(gpsId.value)
-    const baseSpeedName = base ? resolveSpeedChannel(base) : null
-    const gpsSpeedName = gps ? resolveSpeedChannel(gps) : null
+    const baseSpeedName = base ? alignSpeedChannel(base) : null
+    const gpsSpeedName = gps ? alignSpeedChannel(gps) : null
     const baseTime = base?.timeChannel
     const gpsTime = gps?.timeChannel
     if (!base || !gps || !baseSpeedName || !gpsSpeedName || !baseTime || !gpsTime) {
@@ -144,8 +171,8 @@ export function useSessionMerge(): {
     const gps = fileStore.getSession(gpsId.value)
     if (!base || !gps) return null
 
-    const baseSpeedName = resolveSpeedChannel(base)
-    const gpsSpeedName = resolveSpeedChannel(gps)
+    const baseSpeedName = alignSpeedChannel(base)
+    const gpsSpeedName = alignSpeedChannel(gps)
     const baseTime = base.timeChannel
     const gpsTime = gps.timeChannel
     if (!baseSpeedName || !gpsSpeedName || !baseTime || !gpsTime) return null

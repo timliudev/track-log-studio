@@ -92,3 +92,20 @@ describe('useMapBackground upload (M9 P2 — old blob cleanup)', () => {
     expect(mockDb.delete).not.toHaveBeenCalled()
   })
 })
+
+describe('useMapBackground upload when storage fails', () => {
+  it('reports the failure and keeps the previous image', async () => {
+    const bg = useMapBackground()
+    await bg.upload(pngFile('a.png'))
+    const firstId = bg.settings.value.imageId
+    mockDb.put.mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'))
+
+    await expect(bg.upload(pngFile('b.png'))).resolves.toBe('storage')
+    expect(bg.uploadFailed.value).toBe(true)
+    expect(bg.settings.value.imageId).toBe(firstId)
+    expect(mockStore.has(firstId as string)).toBe(true)
+
+    await bg.upload(pngFile('c.png'))
+    expect(bg.uploadFailed.value).toBe(false)
+  })
+})

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import type { LapMetricColumn } from '@/stores/lapStore'
+import { useChannelAliasStore } from '@/stores/channelAliasStore'
 import type { LapTableRow } from '@/domain/analysis/sessionLapSummary'
 import { formatLapTime, formatLapDistanceKm, formatLapMetricCell } from '@/domain/analysis/format'
 import { columnHeader as sharedColumnHeader } from './lapColumnHeader'
@@ -13,6 +14,7 @@ import { columnHeader as sharedColumnHeader } from './lapColumnHeader'
  * and SessionLapComparison.vue draw from — see B1/#1/#17 (comparison-lap-
  * table unification).
  *
+ * The lap number is always rendered here, as the row's selection button.
  * Callers own everything that differs: the primary supplies a `lead` slot
  * with its exclude-toggle + selection swatch; a comparison recording supplies
  * its own `lead` slot (selection swatch only, no exclude — comparisons carry
@@ -40,8 +42,14 @@ const emit = defineEmits<{ 'row-click': [number] }>()
 
 const { t } = useI18n()
 
+const channelAliasStore = useChannelAliasStore()
 function columnHeader(metric: LapMetricColumn['metric']): string {
-  return sharedColumnHeader(t, metric)
+  return sharedColumnHeader(
+    t,
+    metric.kind === 'channel'
+      ? { ...metric, channel: channelAliasStore.labelFor(metric.channel) }
+      : metric,
+  )
 }
 
 function selected(index: number): boolean {
@@ -72,7 +80,17 @@ function selected(index: number): boolean {
           @click="emit('row-click', row.index)"
         >
           <td>
-            <slot name="lead" :row="row" :selected="selected(row.index)">{{ row.index + 1 }}</slot>
+            <div class="lead">
+              <slot name="lead" :row="row" :selected="selected(row.index)" />
+              <!-- The keyboard route to the row click; `.stop` so it fires once. -->
+              <button
+                type="button"
+                class="lap-number"
+                :aria-pressed="selected(row.index)"
+                :aria-label="t('analyzer.gg.lapSeries', { n: row.index + 1 })"
+                @click.stop="emit('row-click', row.index)"
+              >{{ row.index + 1 }}</button>
+            </div>
           </td>
           <td>
             <span v-if="row.isFastest" class="mark" v-tooltip="t('analyzer.bestLap')">⚡</span>
@@ -142,6 +160,20 @@ th {
 tbody tr {
   cursor: pointer;
 }
+.lead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.lap-number {
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+  padding: 2px 4px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
 tbody tr:hover {
   background: var(--color-bg);
 }
@@ -152,11 +184,14 @@ tbody tr.selected {
 /* Excluded (garbage / out-of-band) laps are dimmed and struck through;
    selection styling still wins when both apply so a selected-for-inspection
    bad lap stays readable. */
-tbody tr.excluded td {
+/* A button doesn't pick up its cell's line-through, so it is named too. */
+tbody tr.excluded td,
+tbody tr.excluded .lap-number {
   color: var(--color-text-muted);
   text-decoration: line-through;
 }
-tbody tr.excluded.selected td {
+tbody tr.excluded.selected td,
+tbody tr.excluded.selected .lap-number {
   text-decoration: none;
 }
 .mark {

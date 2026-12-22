@@ -5,12 +5,15 @@ import { storeToRefs } from 'pinia'
 import { useSettingsStore } from '@/stores/settingsStore'
 import type { TzOverride } from '@/stores/settingsStore'
 import { useDrivetrainStore } from '@/stores/drivetrainStore'
+import { useChannelAliasStore } from '@/stores/channelAliasStore'
 import { useInputCapabilities } from '@/composables/useInputCapabilities'
 import { detectLocale, type LocaleCode } from '@/i18n'
 import { thirdPartyLicenses } from '@/data/licenses'
 import { loadLayout, saveLayout } from '@/domain/layout/dashboardLayout'
 import { loadPanelState, savePanelState } from '@/domain/layout/panelState'
 import { loadLayoutLocked, saveLayoutLocked } from '@/domain/layout/layoutLock'
+import { loadCharts, saveCharts } from '@/domain/layout/chartConfigs'
+import { loadCardVisibilityPrefs, saveCardVisibilityPrefs } from '@/domain/layout/cardVisibility'
 import {
   loadCurrentValuesFieldPrefs,
   saveCurrentValuesFieldPrefs,
@@ -40,6 +43,7 @@ const settingsStore = useSettingsStore()
 const { tzOverride, themePref, localePref, inputModePref, centreCursorMode, trackLineSmoothing } =
   storeToRefs(settingsStore)
 const drivetrainStore = useDrivetrainStore()
+const channelAliasStore = useChannelAliasStore()
 
 // Whole-hour offsets UTC-12 .. UTC+14; value is offset minutes east of UTC.
 const tzHours = Array.from({ length: 27 }, (_, i) => i - 12)
@@ -147,6 +151,7 @@ function downloadJsonFile(name: string, json: string): void {
 
 function exportSettings(): void {
   const bundle = buildExportBundle({
+    channelAliases: channelAliasStore.state,
     appearance: {
       themePref: themePref.value,
       localePref: localePref.value,
@@ -168,6 +173,8 @@ function exportSettings(): void {
           panelState: loadPanelState(),
           layoutLocked: loadLayoutLocked(),
           currentValuesFieldPrefs: loadCurrentValuesFieldPrefs(),
+          charts: loadCharts(),
+          cardVisibility: loadCardVisibilityPrefs(),
         }
       : undefined,
   })
@@ -211,12 +218,15 @@ async function onImportFileChange(event: Event): Promise<void> {
   const { bundle } = result
   settingsStore.applyAppearance(bundle.appearance)
   drivetrainStore.applyImported(bundle.drivetrain)
+  if (bundle.channelAliases) channelAliasStore.applyImported(bundle.channelAliases)
 
   if (bundle.layout) {
     saveLayout(bundle.layout.dashboardLayout)
     savePanelState(bundle.layout.panelState)
     saveLayoutLocked(bundle.layout.layoutLocked)
     saveCurrentValuesFieldPrefs(bundle.layout.currentValuesFieldPrefs)
+    if (bundle.layout.charts) saveCharts(bundle.layout.charts)
+    if (bundle.layout.cardVisibility) saveCardVisibilityPrefs(bundle.layout.cardVisibility)
     // The dashboard grid (AnalyzerView) only reads its layout/panel state
     // once at mount, so a reload is needed for an imported layout to take
     // effect immediately — appearance/drivetrain above already applied live

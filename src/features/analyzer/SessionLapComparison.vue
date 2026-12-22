@@ -58,7 +58,7 @@ const primaryBest = computed(() => fastestLapTime(props.primaryLaps, props.prima
 // does — "how far off THIS recording's best lap".
 const tables = computed<ComparisonTable[]>(() =>
   props.comparisons.map((c) => {
-    const cumDistM = cumulativeDistanceM(c.track.lat, c.track.lon, c.track.valid)
+    const cumDistM = cumulativeDistanceM(c.track.lat, c.track.lon, c.track.valid, c.track.seamRows)
 
     // B1c: the comparison table now carries its OWN manual exclusion facet
     // (lapStore.manualExcludedBySession, keyed by this recording's fileId),
@@ -216,7 +216,6 @@ function resetChartOffset(id: number): void {
               class="swatch"
               :style="{ background: table.color }"
             />
-            {{ row.index + 1 }}
           </div>
         </template>
         <template #trail-header>

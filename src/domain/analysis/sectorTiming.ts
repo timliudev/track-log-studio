@@ -1,7 +1,7 @@
 import type { GpsTrack } from '@/domain/analysis/gpsTrack'
 import type { Lap } from '@/domain/model/Lap'
 import type { LapLine } from '@/domain/analysis/laps'
-import { planarGate, walkLapGates, type PlanarPoint } from '@/domain/analysis/laps'
+import { gateCrossingTimeMs, planarGate, walkLapGates } from '@/domain/analysis/laps'
 
 /** Per-lap sector timing: one time per sector (start/finish -> gate1 -> … -> finish). */
 export interface LapSectorTimes {
@@ -19,41 +19,14 @@ export interface LapSectorTimes {
 }
 
 /**
- * Exact crossing time (ms) for the segment (prevIdx -> idx), linearly
- * interpolated by how far along the segment the straddle point falls (using
- * the same 2D cross-product straddle test as {@link segmentsIntersect}, so the
- * interpolation parameter is consistent with what decided this IS a crossing).
- * Falls back to the boundary sample's own time if the segment has zero planar
- * length (degenerate; interpolation parameter undefined).
- */
-function interpolatedCrossingTimeMs(
-  p1: PlanarPoint,
-  p2: PlanarPoint,
-  qa: PlanarPoint,
-  qb: PlanarPoint,
-  t1: number,
-  t2: number,
-): number {
-  // Parametrize the track segment as p1 + s*(p2-p1); solve for s at the
-  // intersection with line qa-qb via the standard 2D line-intersection formula.
-  const rx = p2.x - p1.x
-  const ry = p2.y - p1.y
-  const sx = qb.x - qa.x
-  const sy = qb.y - qa.y
-  const denom = rx * sy - ry * sx
-  if (denom === 0) return t2
-  const s = ((qa.x - p1.x) * sy - (qa.y - p1.y) * sx) / denom
-  const clamped = Math.min(1, Math.max(0, s))
-  return t1 + clamped * (t2 - t1)
-}
-
-/**
  * Compute per-lap sector times by walking each lap's GPS fixes once, exactly
  * like {@link invalidSectorLapIndices}'s single-pointer gate walk, but instead
  * of only pass/fail we record the (interpolated) crossing time at each gate
  * and use it as a sector boundary. Sectors partition the lap as:
  * start/finish -> gate1 -> gate2 -> … -> gateN -> finish (N gates => N+1
  * sectors). With zero gates every lap has exactly one sector: the whole lap.
+ * The outer sectors are bounded by the lap's own interpolated boundaries, so
+ * the sectors of a complete lap sum to its lap time.
  *
  * A lap that fails to cross every gate in order (missed gate, or an
  * out-of-order infield cut) gets `complete: false` and its un-timed trailing
@@ -80,11 +53,11 @@ export function computeSectorTimes(
       continue
     }
 
-    let boundaryTime = timeMs[start]
+    let boundaryTime = lap.startTimeMs ?? timeMs[start]
 
     const crossed = walkLapGates(track, lap, planarGates, ({ gateIdx, p1, p2, prevIdx, idx }) => {
       const g = planarGates[gateIdx]
-      const crossTime = interpolatedCrossingTimeMs(p1, p2, g.a, g.b, timeMs[prevIdx], timeMs[idx])
+      const crossTime = gateCrossingTimeMs(p1, p2, g, timeMs[prevIdx], timeMs[idx])
       sectorTimesMs[gateIdx] = crossTime - boundaryTime
       boundaryTime = crossTime
     })
@@ -92,7 +65,7 @@ export function computeSectorTimes(
     const complete = crossed >= planarGates.length
     if (complete) {
       // Final sector: last gate (or the lap start, with zero gates) -> finish.
-      sectorTimesMs[sectorCount - 1] = timeMs[end] - boundaryTime
+      sectorTimesMs[sectorCount - 1] = (lap.endTimeMs ?? timeMs[end]) - boundaryTime
     }
 
     out.push({ lapIndex: lap.index, sectorTimesMs, complete })

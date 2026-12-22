@@ -223,3 +223,21 @@ describe('golden fixture — real .loga session resolves identically pre/post B1
     expect(resolveRoleChannel(session, 'speed')).toBe('GPS_Speed')
   })
 })
+
+describe('heuristic never auto-picks a limit/flag channel', () => {
+  it.each<[ChannelRole, string]>([
+    ['rpm', 'Fuel8.RPM_Limit'],
+    ['rpm', 'MGU_Mode1.MalfRPMLimit'],
+    ['rpm', 'RevLimiter_RPM'],
+    ['rpm', 'RPM_Flag'],
+    ['speed', 'SpeedLimit_kmh'],
+    ['gear', 'Gear_Flag'],
+  ])('%s: %s alone resolves to nothing, so the picker shows', (role, name) => {
+    expect(resolveRoleChannel(session([channel(name)]), role)).toBeNull()
+  })
+
+  it('still honours the user picking such a channel by hand', () => {
+    const s = session([channel('Fuel8.RPM_Limit')])
+    expect(resolveRoleChannel(s, 'rpm', { 'Fuel8.RPM_Limit': 'rpm' })).toBe('Fuel8.RPM_Limit')
+  })
+})

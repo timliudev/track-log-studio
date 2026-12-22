@@ -105,6 +105,10 @@ function positionTimeMs(domain: PlaybackDomain, timeMs: Float64Array, position: 
  * unavailable or `deltaMs`/`speed` aren't positive. Never advances past
  * `domain.endIdx` (frac pinned to 0 there) — the caller stops the play loop
  * once the returned position reaches the domain end (v1 = stop, not loop).
+ *
+ * `seamRows` (composite records, F4): the time between the row before a seam
+ * and the seam row was never recorded, so playback steps over it at once
+ * instead of gliding through a lunch break in real time.
  */
 export function advanceByTime(
   domain: PlaybackDomain,
@@ -112,6 +116,7 @@ export function advanceByTime(
   current: PlaybackPosition,
   deltaMs: number,
   speed = 1,
+  seamRows?: readonly number[],
 ): PlaybackPosition {
   const cur = clampPosition(domain, current)
   if (!timeMs || !(deltaMs > 0) || !(speed > 0)) return cur
@@ -123,7 +128,15 @@ export function advanceByTime(
   // current would always take one extra step, since it trivially satisfies
   // "< target" whenever deltaMs > 0).
   let i = cur.idx
-  while (i < domain.endIdx && Number.isFinite(timeMs[i + 1]) && timeMs[i + 1] <= targetT) i++
+  while (i < domain.endIdx) {
+    if (seamRows?.includes(i + 1)) {
+      // Jump the gap as soon as there is any time left past this row.
+      if (targetT > timeMs[i]) return { idx: i + 1, frac: 0 }
+      break
+    }
+    if (!Number.isFinite(timeMs[i + 1]) || timeMs[i + 1] > targetT) break
+    i++
+  }
   if (i >= domain.endIdx) return { idx: domain.endIdx, frac: 0 }
   const t0 = timeMs[i]
   const t1 = timeMs[i + 1]

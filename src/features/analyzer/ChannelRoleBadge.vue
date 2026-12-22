@@ -24,6 +24,7 @@ import { useI18n } from 'vue-i18n'
 import type { LogSession } from '@/domain/model/LogSession'
 import type { ChannelRole } from '@/domain/analysis/channelRoles'
 import ChannelRolePicker from './ChannelRolePicker.vue'
+import { useChannelAliasStore } from '@/stores/channelAliasStore'
 
 const props = defineProps<{
   session: LogSession
@@ -38,6 +39,7 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const expanded = ref(false)
+const channelAliasStore = useChannelAliasStore()
 
 const roleLabelKey: Record<ChannelRole, string> = {
   rpm: 'analyzer.channelRole.roleRpm',
@@ -52,7 +54,7 @@ const sourceLabelKey: Record<'override' | 'heuristic', string> = {
 const summary = computed(() =>
   t('analyzer.channelRole.summary', {
     role: t(roleLabelKey[props.role]),
-    channel: props.channelName,
+    channel: channelAliasStore.labelFor(props.channelName),
     source: t(sourceLabelKey[props.source]),
   }) as string,
 )

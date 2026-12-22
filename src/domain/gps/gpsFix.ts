@@ -51,7 +51,7 @@ function decompose(
  * A fix is "valid" when GPS_Valid says so (encoding 1, when present) or, with no
  * validity flag, when the coordinate is non-zero.
  */
-export function makeFixResolver(session: LogSession): FixResolver {
+export function makeFixResolver(session: Pick<LogSession, 'get'>): FixResolver {
   const cLatDeg = session.get('GPS_Lat_deg')?.data
   const cLonDeg = session.get('GPS_Lon_deg')?.data
 

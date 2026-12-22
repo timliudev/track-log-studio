@@ -6,14 +6,15 @@ import { detectLocale } from '@/i18n'
 
 /**
  * Applies the effective locale (preference, or browser-detected when 'auto')
- * to vue-i18n. Call once from the app root.
+ * to vue-i18n and `<html lang>`. Call once from the app root.
  */
 export function useLocale(): void {
   const { locale } = useI18n()
   const { localePref } = storeToRefs(useSettingsStore())
 
   watchEffect(() => {
-    locale.value =
-      localePref.value === 'auto' ? detectLocale() : localePref.value
+    const effective = localePref.value === 'auto' ? detectLocale() : localePref.value
+    locale.value = effective
+    document.documentElement.lang = effective
   })
 }

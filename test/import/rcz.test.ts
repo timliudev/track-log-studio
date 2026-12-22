@@ -79,8 +79,8 @@ describe('parseRcz — synthetic sample', () => {
     // GPS lat/lon: positive E longitude, ~Taiwan.
     const lat = session.get('GPS_Lat')!
     const lon = session.get('GPS_Lon')!
-    expect(lat.data[0]).toBeCloseTo(23.1, 4)
-    expect(lon.data[0]).toBeCloseTo(120.2, 4)
+    expect(lat.data[0]).toBeCloseTo(23.1, 9)
+    expect(lon.data[0]).toBeCloseTo(120.2, 9)
     expect(lon.data[0]).toBeGreaterThan(0)
 
     // GPS speed in km/h: 10000 mm/s → 36 km/h.

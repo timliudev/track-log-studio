@@ -66,6 +66,7 @@ import {
   readTimestamps,
   type ChannelFile,
 } from './parseRcz'
+import { float64Data } from '@/domain/model/channelData'
 
 /** One `session.json`'s `laps[]` entry (RaceChrono's own lap table). */
 export interface RczLapEntry {
@@ -408,8 +409,8 @@ export function buildRczSession(
         if (f.id === 3) {
           // int32 PAIRS (lat, lon) packed into an int64-sized file.
           const flat = readArray(f.bytes, 0)
-          const lat = new Float32Array(rowCount)
-          const lon = new Float32Array(rowCount)
+          const lat = float64Data(rowCount)
+          const lon = float64Data(rowCount)
           for (let i = 0; i < rowCount; i++) {
             const idx = idxAt(i)
             const latRaw = flat[idx * 2]

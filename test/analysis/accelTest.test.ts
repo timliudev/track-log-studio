@@ -498,3 +498,94 @@ describe('sortSegmentsByTime (B48)', () => {
     expect(sortSegmentsByTime([])).toEqual([])
   })
 })
+
+describe('fastestDistanceFromLaunch — attempts that come back to a standstill', () => {
+  /** 10 Hz session from a speed list, distance integrated from the speed. */
+  function fromSpeeds(speeds: number[], dtMs = 100) {
+    const speedKmh = Float64Array.from(speeds)
+    const timeMs = Float64Array.from(speeds, (_, i) => i * dtMs)
+    const cumDistM = new Float64Array(speeds.length)
+    for (let i = 1; i < speeds.length; i++) {
+      const prev = Number.isFinite(speeds[i - 1]) ? speeds[i - 1] : 0
+      const cur = Number.isFinite(speeds[i]) ? speeds[i] : 0
+      cumDistM[i] = cumDistM[i - 1] + ((prev + cur) / 2 / 3.6) * (dtMs / 1000)
+    }
+    return { cumDistM, timeMs, speedKmh }
+  }
+  const zeros = (n: number) => new Array<number>(n).fill(0)
+  /** +20 km/h per second, up to 120. */
+  const launch = Array.from({ length: 80 }, (_, k) => Math.min(120, (k + 1) * 2))
+  const run = (speeds: number[], entrySpeedKmh = 0, distanceM = 100) => {
+    const s = fromSpeeds(speeds)
+    return fastestDistanceFromLaunch(s.cumDistM, s.timeMs, s.speedKmh, { distanceM, entrySpeedKmh })
+  }
+  const truthMs = run([0, ...launch])[0].timeMs
+
+  it('does not join a creep to the line with the launch after the stop', () => {
+    const results = run([...zeros(20), ...new Array(40).fill(5), ...zeros(30), ...launch])
+    expect(results).toHaveLength(1)
+    expect(results[0].startIdx).toBe(89)
+    expect(results[0].timeMs).toBeCloseTo(truthMs, 6)
+    expect(results[0].isFastest).toBe(true)
+  })
+
+  it.each([
+    ['a 0.4 km/h blip', [0, 0.4]],
+    ['a 3 km/h blip', [0, 3]],
+    ['a blip that settles into non-zero noise', [0, 3, ...new Array(100).fill(0.6)]],
+    ['noise that never reads exactly zero', [0, ...new Array(100).fill(0.6)]],
+  ])('keeps the real launch after %s and a long wait', (_label, noise) => {
+    const results = run([...noise, ...zeros(300), ...launch])
+    const usable = results.filter((r) => r.autoExcludedReason == null)
+    expect(usable).toHaveLength(1)
+    expect(usable[0].timeMs).toBeCloseTo(truthMs, 6)
+  })
+
+  it('times from the last zero when speed noise dips at the launch', () => {
+    const results = run([...zeros(10), 1.5, 0, ...launch])
+    expect(results).toHaveLength(1)
+    expect(results[0].startIdx).toBe(11)
+    expect(results[0].timeMs).toBeCloseTo(truthMs, 6)
+  })
+
+  it('keeps a slow first half second in the time (samples under 1 km/h are part of the launch)', () => {
+    const speeds = [0, 0.2, 0.5, 0.9, ...launch]
+    const results = run(speeds)
+    expect(results[0].startIdx).toBe(0)
+  })
+
+  it.each([
+    ['one sample', 1],
+    ['two seconds', 20],
+  ])('does not split a run on a GPS speed dropout to 0 lasting %s', (_label, len) => {
+    const speeds = [0, ...launch]
+    speeds.splice(30, len, ...zeros(len))
+    const results = run([...zeros(10), ...speeds])
+    expect(results).toHaveLength(1)
+    expect(results[0].startIdx).toBe(10)
+  })
+
+  it('does not split a launch on a dropout while still slow', () => {
+    const speeds = [0, ...launch]
+    speeds[8] = 0 // 14 -> 0 -> 18 km/h
+    const results = run(speeds)
+    expect(results).toHaveLength(1)
+    expect(results[0].startIdx).toBe(0)
+  })
+
+  it('rolling start: a stop before the distance restarts the clock at the next entry crossing', () => {
+    const slowDown = Array.from({ length: 25 }, (_, k) => 50 - (k + 1) * 2) // 48 .. 0
+    const roll = Array.from({ length: 80 }, (_, k) => Math.min(120, (k + 1) * 2))
+    const results = run([...roll.slice(0, 25), ...slowDown, ...zeros(100), ...roll], 40)
+    const alone = run([0, ...roll], 40)
+    expect(results).toHaveLength(1)
+    expect(results[0].timeMs).toBeCloseTo(alone[0].timeMs, 6)
+  })
+
+  it('rolling start: a dip under the entry speed that does not stop is one attempt', () => {
+    const speeds = [0, ...launch.slice(0, 22), 38, 39, ...launch.slice(20)]
+    const results = run(speeds, 40)
+    expect(results).toHaveLength(1)
+    expect(results[0].startIdx).toBe(20)
+  })
+})

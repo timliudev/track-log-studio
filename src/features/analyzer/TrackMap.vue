@@ -483,7 +483,8 @@ function smoothedActivePath(
   w: number,
   h: number,
 ): { x: Float64Array; y: Float64Array } {
-  if (amount <= 0) return { x: px, y: py }
+  const seamRows = track?.seamRows
+  if (amount <= 0 && !seamRows) return { x: px, y: py }
   const c = activeSmoothCache
   if (
     c &&
@@ -499,7 +500,7 @@ function smoothedActivePath(
   ) {
     return { x: c.x, y: c.y }
   }
-  const sm = smoothTrackRange(px, py, 0, n - 1, amount)
+  const sm = smoothTrackRange(px, py, 0, n - 1, amount, seamRows)
   activeSmoothCache = { track, overlayTracks, z, tx, ty, w, h, n, amount, x: sm.x, y: sm.y }
   return sm
 }
@@ -648,6 +649,7 @@ function drawHeatmapSegment(
   width: number,
   dx = 0,
   dy = 0,
+  seamRows?: readonly number[],
 ): void {
   const masked = new Float64Array(colorVals.length)
   for (let i = 0; i < colorVals.length; i++) {
@@ -661,6 +663,7 @@ function drawHeatmapSegment(
     ctx.strokeStyle = swatches[b]
     ctx.beginPath()
     for (const i of seg) {
+      if (seamRows?.includes(i + 1)) continue // F4: not a travelled segment
       ctx.moveTo(px[i] + dx, py[i] + dy)
       ctx.lineTo(px[i + 1] + dx, py[i + 1] + dy)
     }
@@ -679,13 +682,19 @@ function drawHeatmapSegment(
  *  default. */
 function drawOverlayTracks(
   ctx: CanvasRenderingContext2D,
-  overlays: { color: string; xs: Float64Array; ys: Float64Array; offset?: { x: number; y: number } }[],
+  overlays: {
+    color: string
+    xs: Float64Array
+    ys: Float64Array
+    offset?: { x: number; y: number }
+    seamRows?: readonly number[]
+  }[],
   pixelShift: (off?: { x: number; y: number }) => [number, number],
   amount: number,
 ): void {
-  for (const { color, xs, ys, offset } of overlays) {
+  for (const { color, xs, ys, offset, seamRows } of overlays) {
     const [dx, dy] = pixelShift(offset)
-    const sm = smoothTrackRange(xs, ys, 0, xs.length - 1, amount)
+    const sm = smoothTrackRange(xs, ys, 0, xs.length - 1, amount, seamRows)
     ctx.save()
     ctx.globalAlpha = OVERLAY_ALPHA
     ctx.strokeStyle = color
@@ -716,9 +725,10 @@ function drawTrackPath(
   colorVals: Float64Array | null | undefined,
   swatches: string[],
   contrast: TrackContrastPalette,
+  seamRows?: readonly number[],
 ): void {
   if (heat && !anySelection && colorVals) {
-    drawHeatmapSegment(ctx, px, py, colorVals, swatches, 0, n - 1, 2.5)
+    drawHeatmapSegment(ctx, px, py, colorVals, swatches, 0, n - 1, 2.5, 0, 0, seamRows)
   } else if (!heat && !anySelection) {
     // Opposite-colour casing makes the line survive mixed imagery: the inner
     // stroke is visible on the dominant background, while the wider outer
@@ -754,15 +764,16 @@ function drawLapHighlights(
   swatches: string[],
   pixelShift: (off?: { x: number; y: number }) => [number, number],
   amount: number,
+  seamRows?: readonly number[],
 ): void {
   for (const lap of laps) {
     const lo = Math.max(0, Math.min(lap.startIdx, lap.endIdx))
     const hi = Math.min(n - 1, Math.max(lap.startIdx, lap.endIdx))
     const [dx, dy] = pixelShift(lap.offset)
     if (heat && colorVals) {
-      drawHeatmapSegment(ctx, px, py, colorVals, swatches, lo, hi, 3, dx, dy)
+      drawHeatmapSegment(ctx, px, py, colorVals, swatches, lo, hi, 3, dx, dy, seamRows)
     } else {
-      const sm = smoothTrackRange(px, py, lo, hi, amount)
+      const sm = smoothTrackRange(px, py, lo, hi, amount, seamRows)
       ctx.strokeStyle = lap.color
       ctx.lineWidth = 3
       drawPlainSegment(ctx, sm.x, sm.y, 0, sm.x.length - 1, dx, dy)
@@ -1080,7 +1091,8 @@ function draw(): void {
   const overlayPixels = overlayTracks.map((entry) => {
     const projected = projectSamples(entry.track.lat, entry.track.lon, entry.track.valid, base.toPixel, z, tx, ty)
     bbox = mergeBBox(bbox, projected.bbox)
-    return { color: entry.color, xs: projected.px, ys: projected.py, offset: entry.offset }
+    const { seamRows } = entry.track
+    return { color: entry.color, xs: projected.px, ys: projected.py, offset: entry.offset, seamRows }
   })
 
   if (bbox) {
@@ -1131,8 +1143,9 @@ function draw(): void {
   // the prop is absent — that would defeat the cache for the common
   // single-file case, since `[] !== []` on every comparison).
   const activeSmoothed = smoothedActivePath(px, py, n, smoothAmount, track, props.overlayTracks, z, tx, ty, w, h)
-  drawTrackPath(ctx, px, py, activeSmoothed.x, activeSmoothed.y, n, heat, anySelection, colorVals, swatches, backgroundTrackContrast(w, h))
-  drawLapHighlights(ctx, highlightLaps, px, py, n, heat, colorVals, swatches, pixelShift, smoothAmount)
+  const contrast = backgroundTrackContrast(w, h)
+  drawTrackPath(ctx, px, py, activeSmoothed.x, activeSmoothed.y, n, heat, anySelection, colorVals, swatches, contrast, track.seamRows)
+  drawLapHighlights(ctx, highlightLaps, px, py, n, heat, colorVals, swatches, pixelShift, smoothAmount, track.seamRows)
   drawComparisonHighlights(ctx, comparisonHighlights, base, z, tx, ty, pixelShift, smoothAmount)
   if (dragging?.target.kind !== 'line') drawStartFinishLine(ctx, proj, props.line)
   const hiddenGateIndex = dragging?.target.kind === 'gate' ? dragging.target.index : -1
@@ -1769,6 +1782,7 @@ watch(background.image, () => draw())
       class="background-control"
       :settings="background.settings.value"
       :has-image="Boolean(background.image)"
+      :upload-failed="background.uploadFailed.value"
       @upload="async (file) => await background.upload(file)"
       @kind="background.setKind"
       @satellite-key="background.setSatelliteKey"

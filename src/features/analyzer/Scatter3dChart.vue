@@ -7,6 +7,7 @@ import 'echarts-gl'
 import { computeAxisRanges, equalAspectBoxSize, xyzPoints } from '@/domain/analysis/scatter3d'
 import { sizeChangedEnoughToApply } from '@/domain/analysis/chartResize'
 import type { GgSeries } from './GgChart.vue'
+import { escapeTooltipHtml } from './tooltipHtml'
 
 echarts.use([TooltipComponent, CanvasRenderer])
 
@@ -86,7 +87,9 @@ function buildOption(): echarts.EChartsCoreOption {
       appendToBody: true,
       formatter: (p: { seriesName?: string; value?: unknown[] }) => {
         const [x, y, z] = p.value ?? []
-        return `${p.seriesName ?? ''}<br/>${props.xName}: ${Number(x).toFixed(2)}<br/>${props.yName}: ${Number(y).toFixed(2)}<br/>${props.zName}: ${Number(z).toFixed(2)}`
+        const row = (name: string | null, v: unknown) =>
+          `<br/>${escapeTooltipHtml(name ?? '')}: ${Number(v).toFixed(2)}`
+        return `${escapeTooltipHtml(p.seriesName ?? '')}${row(props.xName, x)}${row(props.yName, y)}${row(props.zName, z)}`
       },
     },
     grid3D: {

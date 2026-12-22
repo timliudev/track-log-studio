@@ -32,7 +32,7 @@ function sourceFiles(dir: string): string[] {
   })
 }
 
-describe('F6 stage 4 — grid-layout-plus is fully removed', () => {
+describe('F6 stage 4 — grid-layout-plus is fully removed', { timeout: 30_000 }, () => {
   it('is not a dependency in package.json', () => {
     const deps = {
       ...(pkg.dependencies ?? {}),

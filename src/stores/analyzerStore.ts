@@ -135,6 +135,19 @@ export const useAnalyzerStore = defineStore('analyzer', () => {
     xRange.value = range
   }
 
+  /** Back to the full view with no cursor: the zoom range and sample indices
+   *  only mean something for the recording they were picked on. */
+  function resetViewWindow(): void {
+    xRange.value = null
+    cursorIdx.value = null
+    cursorFrac.value = 0
+    overlayCursorIdx.value = null
+  }
+
+  // Sync, so a zoom or cursor set right after picking another file sticks.
+  // Held in the store so it also runs while AnalyzerView is unmounted.
+  watch(activeFileId, resetViewWindow, { flush: 'sync' })
+
   function setCursor(i: number | null): void {
     cursorIdx.value = i
     // A non-playback cursor move (map hover, chart cursor, lap click) always
@@ -333,6 +346,7 @@ export const useAnalyzerStore = defineStore('analyzer', () => {
     selectedSessions,
     sessionOffsets,
     setXRange,
+    resetViewWindow,
     setCursor,
     setCursorAt,
     setOverlayCursor,

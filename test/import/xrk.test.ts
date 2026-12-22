@@ -291,3 +291,55 @@ describe("IMPORT_FORMATS 'xrk' detect", () => {
     }
   })
 })
+
+describe('parseXrk — GPS records without a fix', () => {
+  /** One 56-byte GPS record: tc, fix byte at offset 14, ECEF position in cm. */
+  function gpsRecord(tc: number, fix: number, ecefM: [number, number, number]): Uint8Array {
+    const p = new Uint8Array(56)
+    const dv = new DataView(p.buffer)
+    dv.setInt32(0, tc, true)
+    dv.setUint8(14, fix)
+    ecefM.forEach((m, i) => dv.setInt32(16 + i * 4, Math.round(m * 100), true))
+    return hMessage('GPS', p)
+  }
+  /** Near 23.1 N 120.2 E. */
+  const TRACK: [number, number, number] = [-2953000, 5071000, 2488000]
+  const ZERO: [number, number, number] = [0, 0, 0]
+
+  function xrk(...gps: Uint8Array[]): Uint8Array {
+    const cnf = hMessage(
+      'CNF',
+      hMessage('CHS', chs({ index: 23, short: 'RPM', long: 'RPM', size: 2, unit: 15, decoder: 4, rate: 80 })),
+    )
+    return concat(cnf, mMessage(23, 1000, 2, [2500, 2520, 2540]), ...gps)
+  }
+  const lats = (bytes: Uint8Array) => Array.from(parseXrk(bytes).get('GPS_Lat')!.data)
+
+  it('rejects an impossible ECEF radius instead of reporting latitude 90', () => {
+    const out = lats(xrk(gpsRecord(1000, 3, ZERO), gpsRecord(1050, 3, TRACK)))
+    expect(out[0]).toBeNaN()
+    expect(out[1]).toBeCloseTo(23.1, 0)
+  })
+
+  it('rejects fix byte 0 when the file otherwise fills the byte in', () => {
+    const out = lats(xrk(gpsRecord(1000, 0, TRACK), gpsRecord(1050, 3, TRACK)))
+    expect(out[0]).toBeNaN()
+    expect(out[1]).toBeCloseTo(23.1, 0)
+  })
+
+  it('keeps records of a file that never fills the fix byte', () => {
+    expect(lats(xrk(gpsRecord(1000, 0, TRACK)))[0]).toBeCloseTo(23.1, 0)
+  })
+
+  it('keeps latitude and longitude in float64', () => {
+    const ecef: [number, number, number] = [-2953000.12, 5071000.34, 2488000.56]
+    const s = parseXrk(xrk(gpsRecord(1000, 3, ecef)))
+    const lla = ecefToLla(...ecef)
+    expect(s.get('GPS_Lat')!.data[0]).toBeCloseTo(lla.lat, 9)
+    expect(s.get('GPS_Lon')!.data[0]).toBeCloseTo(lla.lon, 9)
+  })
+
+  it('emits no GPS channels when no record is usable', () => {
+    expect(parseXrk(xrk(gpsRecord(1000, 0, ZERO))).get('GPS_Lat')).toBeUndefined()
+  })
+})

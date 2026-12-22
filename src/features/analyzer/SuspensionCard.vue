@@ -20,6 +20,7 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { LogSession } from '@/domain/model/LogSession'
 import { useSuspensionStore } from '@/stores/suspensionStore'
+import { useChannelAliasStore } from '@/stores/channelAliasStore'
 import { PARTS, type SuspensionPart } from '@/domain/units/suspension'
 import SuspensionCalibrationForm from '@/components/SuspensionCalibrationForm.vue'
 
@@ -32,6 +33,7 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const susp = useSuspensionStore()
+const channelAliasStore = useChannelAliasStore()
 const editing = ref(false)
 
 function channelPresent(part: SuspensionPart): boolean {
@@ -46,7 +48,7 @@ function channelPresent(part: SuspensionPart): boolean {
       <span v-for="part in PARTS" :key="part" class="status-line">
         <strong>{{ t(`suspension.${part}`) }}</strong>
         <template v-if="susp.config[part].enabled">
-          {{ ' ' }}{{ t('suspension.statusEnabled', { channel: susp.config[part].sourceChannel, min: susp.config[part].minMm, max: susp.config[part].maxMm }) }}
+          {{ ' ' }}{{ t('suspension.statusEnabled', { channel: channelAliasStore.labelFor(susp.config[part].sourceChannel), min: susp.config[part].minMm, max: susp.config[part].maxMm }) }}
           <span v-if="session && !channelPresent(part)" class="warn">{{ t('suspension.statusChannelMissing') }}</span>
         </template>
         <template v-else>{{ ' ' }}{{ t('suspension.statusDisabled') }}</template>

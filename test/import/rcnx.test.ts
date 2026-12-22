@@ -141,8 +141,8 @@ describe('parseRcnx — synthetic sample', () => {
 
     const lat = session.get('GPS_Lat')!
     const lon = session.get('GPS_Lon')!
-    expect(lat.data[0]).toBeCloseTo(23.1031, 4)
-    expect(lon.data[0]).toBeCloseTo(120.2227, 4)
+    expect(lat.data[0]).toBeCloseTo(23.1031, 9)
+    expect(lon.data[0]).toBeCloseTo(120.2227, 9)
     expect(lon.data[0]).toBeGreaterThan(0)
 
     expect(session.get('GPS_Speed')).toBeDefined()

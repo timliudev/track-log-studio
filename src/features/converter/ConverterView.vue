@@ -9,6 +9,7 @@ import SlotMappingPanel from './SlotMappingPanel.vue'
 import VboChannelMap from './VboChannelMap.vue'
 import ConvertResults from './ConvertResults.vue'
 import SuspensionPanel from './SuspensionPanel.vue'
+import ChannelAliasPanel from './ChannelAliasPanel.vue'
 
 const { t } = useI18n()
 const { outputFormat } = storeToRefs(useConverterStore())
@@ -24,6 +25,7 @@ const suspensionOpen = ref(false)
     <div class="grid">
       <div class="col">
         <ConvertResults />
+        <ChannelAliasPanel />
         <!-- B21 — the suspension-calibration menu used to sit full-width
              below the two-column grid, which wasted horizontal space on wide
              (PC) layouts. It's a secondary/occasional setup step for the

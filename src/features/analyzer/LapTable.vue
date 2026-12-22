@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useLapStore } from '@/stores/lapStore'
 import { useSectorStore } from '@/stores/sectorStore'
+import { useChannelAliasStore } from '@/stores/channelAliasStore'
 import { cumulativeDistanceM } from '@/domain/analysis/distance'
 import { type Aggregation } from '@/domain/analysis/lapAggregate'
 import { type LapContext } from '@/domain/analysis/lapMetrics'
@@ -38,6 +39,7 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const lapStore = useLapStore()
+const channelAliasStore = useChannelAliasStore()
 const sectorStore = useSectorStore()
 
 // Selection changes are routed to the parent (which owns the zoom coupling) so
@@ -51,7 +53,7 @@ const aggLabel = (agg: Aggregation): string => sharedAggLabel(t, agg)
 // Cumulative distance computed once for the active track and reused per lap row.
 const cumDistM = computed<Float64Array | null>(() =>
   props.track
-    ? cumulativeDistanceM(props.track.lat, props.track.lon, props.track.valid)
+    ? cumulativeDistanceM(props.track.lat, props.track.lon, props.track.valid, props.track.seamRows)
     : null,
 )
 
@@ -88,7 +90,7 @@ const ctx = computed<LapContext>(() => ({
 const channelOptions = computed(() =>
   props.session
     ? props.session.channels
-        .map((c) => ({ name: c.name, description: c.description }))
+        .map(channelAliasStore.optionFor)
         .sort((a, b) => a.name.localeCompare(b.name))
     : [],
 )
@@ -302,7 +304,6 @@ const allLapsBandExcluded = computed(() => {
             class="swatch"
             :style="{ background: swatchColor(row.index) }"
           />
-          {{ row.index + 1 }}
         </div>
       </template>
     </LapTableView>

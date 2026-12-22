@@ -98,6 +98,8 @@ describe('FileBar .rcnx session switch (F4 phase 1)', () => {
     lapStore.toggleExcluded(1)
     lapStore.nudgeOffset(0, 'time', 5)
     lapStore.setLine({ a: { lat: 1, lon: 2 }, b: { lat: 3, lon: 4 } })
+    analyzer.setXRange({ min: 1, max: 2 })
+    analyzer.setCursor(2)
 
     const sb = sessionB()
     parseFile.mockResolvedValue(sb)
@@ -116,6 +118,9 @@ describe('FileBar .rcnx session switch (F4 phase 1)', () => {
     expect(lapStore.selected).toEqual([])
     expect(lapStore.manualExcluded).toEqual([])
     expect(lapStore.offsets).toEqual({})
+    // ...as are the chart zoom and cursor, which pointed into the old session...
+    expect(analyzer.xRange).toBeNull()
+    expect(analyzer.cursorIdx).toBeNull()
     // ...but the shared start/finish line (track-level, not this record's) is
     // NOT force-cleared by the switch itself (FileBar never calls clearLine).
     expect(lapStore.line).toEqual({ a: { lat: 1, lon: 2 }, b: { lat: 3, lon: 4 } })
