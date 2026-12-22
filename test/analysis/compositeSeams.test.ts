@@ -10,7 +10,6 @@ import {
   spansSeam,
   type LapLine,
 } from '@/domain/analysis/laps'
-import { buildCompositeSession } from '@/domain/analysis/sessionComposite'
 import { extractGpsTrack } from '@/domain/analysis/gpsTrack'
 import { LogSession } from '@/domain/model/LogSession'
 import type { Lap } from '@/domain/model/Lap'
@@ -52,6 +51,7 @@ describe('composite seams in lap detection', () => {
     const b = circuitSegment({ fromTurns: -0.25, toTurns: 1.25, startMs: HOUR_MS, lapChannel: false })
     const c = circuitSegment({ fromTurns: -0.25, toTurns: 1.25, startMs: 2 * HOUR_MS })
     const session = composite([a, b, c])
+    expect(session.meta.seamRows).toHaveLength(2)
 
     const { line, ecu } = detectBoth(session)
     expectRealLaps(line, 3, session.meta.seamRows!)
@@ -64,6 +64,7 @@ describe('composite seams in lap detection', () => {
     const a = circuitSegment({ fromTurns: -0.25, toTurns: 1.95, startMs: 0 })
     const b = circuitSegment({ fromTurns: 0.05, toTurns: 2.25, startMs: HOUR_MS })
     const session = composite([a, b])
+    expect(session.meta.seamRows).toHaveLength(1)
 
     const { line, ecu } = detectBoth(session)
     expectRealLaps(line, 2, session.meta.seamRows!)
@@ -87,6 +88,7 @@ describe('composite seams in lap detection', () => {
     // First crossing of b lands 2 s after the last crossing of a.
     const b = circuitSegment({ fromTurns: -0.25, toTurns: 2.25, startMs: 2 * LAP_MS + 2000 })
     const session = composite([a, b])
+    expect(session.meta.seamRows).toHaveLength(1)
 
     expectRealLaps(detectBoth(session).line, 4, session.meta.seamRows!)
   })
