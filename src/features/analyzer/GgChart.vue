@@ -1,4 +1,6 @@
 <script lang="ts">
+import { escapeTooltipHtml } from './tooltipHtml'
+
 /** One colored series of G-G points: a single lap's or the whole session's points. */
 export interface GgSeries {
   points: [number, number][]
@@ -22,20 +24,6 @@ export interface GgSeries {
    *  legend's icon when the colour axis is active with more than one shape
    *  in play — see `shouldShowMarkerLegend`. */
   symbol?: string
-}
-
-function escapeTooltipHtml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (char) =>
-      ({
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#39;',
-      })[char] ?? char,
-  )
 }
 
 /** Pure formatter shared by ECharts' item tooltip and unit tests. The third
