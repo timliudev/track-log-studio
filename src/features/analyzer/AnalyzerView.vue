@@ -30,6 +30,7 @@ import type { CardDataContext } from '@/domain/layout/cardDataAvailability'
 import type { LapLine } from '@/domain/analysis/laps'
 import { lapColor } from './lapColors'
 import { xRangeToFocusIndices } from '@/domain/analysis/focusRange'
+import { roundBandBound } from '@/domain/analysis/format'
 import { resolveSpeedChannel } from '@/domain/analysis/cornerSpeed'
 import { fastestDistanceFromLaunch, fastestSpeedSegment, type AccelSegment } from '@/domain/analysis/accelTest'
 import { cumulativeDistanceM } from '@/domain/analysis/distance'
@@ -408,11 +409,11 @@ function onAddScatter(): void {
 // seconds are auto-excluded via the lapStore. Each input is independent; an
 // empty field leaves that side open, and clearing both removes the band. ---
 const bandMin = computed<number | null>({
-  get: () => lapStore.lapTimeBand?.minSec ?? null,
+  get: () => roundBandBound(lapStore.lapTimeBand?.minSec, 'min'),
   set: (v) => lapStore.setLapTimeBand({ minSec: v, maxSec: lapStore.lapTimeBand?.maxSec ?? null }),
 })
 const bandMax = computed<number | null>({
-  get: () => lapStore.lapTimeBand?.maxSec ?? null,
+  get: () => roundBandBound(lapStore.lapTimeBand?.maxSec, 'max'),
   set: (v) => lapStore.setLapTimeBand({ minSec: lapStore.lapTimeBand?.minSec ?? null, maxSec: v }),
 })
 
@@ -437,7 +438,7 @@ const M_PER_KM = 1000
 const distBandMin = computed<number | null>({
   get: () => {
     const m = lapStore.lapDistanceBand?.minM
-    return m != null ? m / M_PER_KM : null
+    return roundBandBound(m != null ? m / M_PER_KM : null, 'min')
   },
   set: (km) =>
     lapStore.setLapDistanceBand({
@@ -448,7 +449,7 @@ const distBandMin = computed<number | null>({
 const distBandMax = computed<number | null>({
   get: () => {
     const m = lapStore.lapDistanceBand?.maxM
-    return m != null ? m / M_PER_KM : null
+    return roundBandBound(m != null ? m / M_PER_KM : null, 'max')
   },
   set: (km) =>
     lapStore.setLapDistanceBand({

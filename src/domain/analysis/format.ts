@@ -59,3 +59,17 @@ export function formatLapMetricCell(metric: LapMetric, v: number): string {
 export function formatLapDistanceKm(distanceM: number): string {
   return Number.isNaN(distanceM) ? '—' : `${(distanceM / 1000).toFixed(3)} km`
 }
+
+/**
+ * A validity-band bound as shown in its input: 3 decimals (1 ms / 1 m in km),
+ * rounded OUTWARD (min down, max up) so re-entering the shown number can never
+ * exclude a lap the exact bound included. The stored band keeps full precision.
+ */
+export function roundBandBound(v: number | null | undefined, side: 'min' | 'max'): number | null {
+  if (v == null) return null
+  const scaled = v * 1000
+  const nearest = Math.round(scaled)
+  // Already 3 decimals apart from binary float error: keep it.
+  if (Math.abs(scaled - nearest) < 1e-7) return nearest / 1000
+  return (side === 'min' ? Math.floor(scaled) : Math.ceil(scaled)) / 1000
+}
