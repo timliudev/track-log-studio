@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { mergeSessions, GPS_CHANNEL_NAMES } from '@/domain/analysis/sessionMerge'
+import { extractGpsTrack } from '@/domain/analysis/gpsTrack'
 import { LogSession } from '@/domain/model/LogSession'
 import type { Channel } from '@/domain/model/types'
 
@@ -50,7 +51,7 @@ describe('mergeSessions', () => {
     // gps recorded values that at gps-time T correspond to base-time T - offsetMs (offsetMs added to gps to match base).
     // Use a simple linear ramp in gps so we can predict the interpolated value.
     const gpsTime = [0, 1000, 2000, 3000, 4000]
-    const gpsLat = [0, 10, 20, 30, 40] // linear: lat = gpsTime / 100
+    const gpsLat = [5, 15, 25, 35, 45] // linear: lat = 5 + gpsTime / 100 (never 0,0 = "no fix")
 
     const base = makeBase([500, 1500, 2500], [1, 2, 3])
     const gps = makeGps(gpsTime, gpsLat, gpsLat, gpsLat, gpsLat)
@@ -59,12 +60,12 @@ describe('mergeSessions', () => {
     const merged = mergeSessions(base, gps, { offsetMs })!
     const lat = merged.find((c) => c.name === 'GPS_Lat')!.data
 
-    // base time 500 -> gpsInstant 0   -> lat 0
-    // base time 1500 -> gpsInstant 1000 -> lat 10
-    // base time 2500 -> gpsInstant 2000 -> lat 20
-    expect(lat[0]).toBeCloseTo(0, 6)
-    expect(lat[1]).toBeCloseTo(10, 6)
-    expect(lat[2]).toBeCloseTo(20, 6)
+    // base time 500 -> gpsInstant 0   -> lat 5
+    // base time 1500 -> gpsInstant 1000 -> lat 15
+    // base time 2500 -> gpsInstant 2000 -> lat 25
+    expect(lat[0]).toBeCloseTo(5, 6)
+    expect(lat[1]).toBeCloseTo(15, 6)
+    expect(lat[2]).toBeCloseTo(25, 6)
   })
 
   it('produces NaN outside the gps session coverage after offset', () => {
@@ -149,5 +150,91 @@ describe('mergeSessions', () => {
 
   it('default gpsChannelNames matches the exported GPS_CHANNEL_NAMES constant', () => {
     expect(GPS_CHANNEL_NAMES).toEqual(['GPS_Lat', 'GPS_Lon', 'GPS_Speed', 'GPS_Course'])
+  })
+})
+
+describe('mergeSessions — position comes from the merged source', () => {
+  const meta = { formatId: 'superX' as const, createdDate: null, headerInfo: {} }
+
+  /** .loga-style deg/min/mmmm GPS channels for a list of [latDeg, latMin, lonDeg, lonMin] rows. */
+  function degChannels(rows: [number, number, number, number][], valid?: string[]): Channel[] {
+    const col = (name: string, f: (r: [number, number, number, number]) => number) => channel(name, rows.map(f))
+    return [
+      channel('GPS_Valid', rows.map((_, i) => (valid?.[i] ?? 'A').charCodeAt(0))),
+      col('GPS_Lat_deg', (r) => r[0]),
+      col('GPS_Lat_min', (r) => r[1]),
+      col('GPS_Lat_mmmm', () => 0),
+      channel('GPS_Lat_NS', rows.map(() => 'N'.charCodeAt(0))),
+      col('GPS_Lon_deg', (r) => r[2]),
+      col('GPS_Lon_min', (r) => r[3]),
+      col('GPS_Lon_mmmm', () => 0),
+      channel('GPS_Lon_EW', rows.map(() => 'E'.charCodeAt(0))),
+    ]
+  }
+
+  const mergedTrack = (base: LogSession, gps: LogSession, offsetMs = 0) =>
+    extractGpsTrack(new LogSession(mergeSessions(base, gps, { offsetMs })!, base.meta))
+
+  it('overrides the base deg/min position and validity channels of a .loga', () => {
+    // Base position is stale AND flagged invalid — neither may survive.
+    const stale: [number, number, number, number][] = [[23, 0, 120, 0], [23, 0, 120, 0]]
+    const base = new LogSession([channel('Time', [0, 1000]), ...degChannels(stale, ['V', 'V'])], meta)
+    const gps = makeGps([0, 1000], [48, 48.5], [11, 11.5], [1, 2], [0, 0])
+
+    const track = mergedTrack(base, gps)
+    expect([...track.valid]).toEqual([1, 1])
+    expect([...track.lat]).toEqual([48, 48.5])
+    expect([...track.lon]).toEqual([11, 11.5])
+  })
+
+  it('takes position from a source that is itself a deg/min .loga', () => {
+    const base = new LogSession([channel('Time', [0, 1000]), ...degChannels([[23, 0, 120, 0], [23, 0, 120, 0]])], meta)
+    const gps = new LogSession([channel('Time', [0, 1000]), ...degChannels([[24, 30, 121, 15], [24, 36, 121, 18]])], meta)
+
+    const track = mergedTrack(base, gps)
+    expect(track.lat[0]).toBeCloseTo(24.5, 5)
+    expect(track.lat[1]).toBeCloseTo(24.6, 5)
+    expect(track.lon[0]).toBeCloseTo(121.25, 5)
+    expect(track.lon[1]).toBeCloseTo(121.3, 5)
+  })
+
+  it('does not interpolate towards a no-fix row of the source', () => {
+    const base = makeBase([0, 500, 1000, 1500, 2000], [1, 2, 3, 4, 5])
+    const gps = new LogSession(
+      [channel('Time', [0, 1000, 2000]), ...degChannels([[24, 0, 121, 0], [0, 0, 0, 0], [24, 0, 121, 0]], ['A', 'V', 'A'])],
+      meta,
+    )
+    const track = mergedTrack(base, gps)
+    expect([...track.valid]).toEqual([1, 0, 0, 0, 1])
+  })
+
+  it('does not interpolate towards 0,0 no-fix rows of a decimal-degree source', () => {
+    const base = makeBase([0, 500, 1000], [1, 2, 3])
+    const gps = makeGps([0, 1000], [24, 0], [121, 0], [1, 1], [0, 0])
+    const track = mergedTrack(base, gps)
+    expect([...track.valid]).toEqual([1, 0, 0])
+  })
+
+  it('does not bridge a dropout that shows up as a hole in the source time axis', () => {
+    // NMEA import drops void fixes entirely, so a dropout is a time gap.
+    const gpsTime = [0, 100, 200, 300, 10_300, 10_400, 10_500]
+    const lat = [24, 24.001, 24.002, 24.003, 25, 25.001, 25.002]
+    const gps = makeGps(gpsTime, lat, lat, lat, lat)
+    const base = makeBase([150, 300, 5000, 10_300, 10_450], [1, 2, 3, 4, 5])
+    const track = mergedTrack(base, gps)
+    expect([...track.valid]).toEqual([1, 1, 0, 1, 1])
+  })
+
+  it('still interpolates between the fixes of a 1 Hz source', () => {
+    const gps = makeGps([0, 1000, 2000], [24, 25, 26], [121, 122, 123], [0, 0, 0], [0, 0, 0])
+    const track = mergedTrack(makeBase([500, 1500], [1, 2]), gps)
+    expect([...track.lat]).toEqual([24.5, 25.5])
+  })
+
+  it('leaves the base position alone when the source has none', () => {
+    const base = new LogSession([channel('Time', [0, 1000]), ...degChannels([[23, 0, 120, 0], [23, 0, 120, 0]])], meta)
+    const gps = new LogSession([channel('Time', [0, 1000]), channel('GPS_Speed', [1, 2])], meta)
+    const track = mergedTrack(base, gps)
+    expect([...track.lat]).toEqual([23, 23])
   })
 })
