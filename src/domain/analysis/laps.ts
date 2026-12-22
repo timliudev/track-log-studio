@@ -222,6 +222,40 @@ export function walkLapGates(
   return gatePtr
 }
 
+/** True when the sample range runs across a composite segment seam: it starts
+ *  before a seam row and ends on or after it. A range that STARTS on the seam
+ *  row lies wholly inside the later segment and does not count. */
+export function spansSeam(
+  range: { startIdx: number; endIdx: number },
+  seamRows: readonly number[] | undefined,
+): boolean {
+  return seamRows?.some((row) => range.startIdx < row && row <= range.endIdx) ?? false
+}
+
+/**
+ * F4: the one place where "connector" intervals of a composite record are
+ * discarded, shared by every detector so all consumers agree. The survivors
+ * are renumbered so `index` stays the 0-based ordinal (every per-lap state is
+ * keyed by it). Without seams the input is returned untouched.
+ */
+export function dropSeamLaps(laps: Lap[], seamRows: readonly number[] | undefined): Lap[] {
+  if (!seamRows?.length) return laps
+  return laps.filter((lap) => !spansSeam(lap, seamRows)).map((lap, index) => ({ ...lap, index }))
+}
+
+/**
+ * The "no start/finish line" summary spans: the whole recording as one, or one
+ * per segment for a composite record (so the gap is never counted as time).
+ */
+export function recordingSpans(timeMs: Float64Array, seamRows?: readonly number[]): Lap[] {
+  const starts = [0, ...(seamRows ?? [])]
+  return starts.flatMap((startIdx, index) => {
+    const endIdx = (starts[index + 1] ?? timeMs.length) - 1
+    if (endIdx < startIdx) return []
+    return [{ index, startIdx, endIdx, lapTimeMs: timeMs[endIdx] - timeMs[startIdx] }]
+  })
+}
+
 /**
  * Build laps between consecutive crossings. N crossings -> N-1 laps. The span
  * is [crossing[i].idx, crossing[i+1].idx); the out-lap before the first
@@ -280,7 +314,15 @@ function collectLineCrossings(
   // first row of the next fix; the true crossing lies between the first rows of
   // the two fixes, not at the row where we happen to notice it (B138).
   let curFixFirst = -1
+  const seamRows = track.seamRows ?? []
+  let nextSeam = 0
   for (let i = 0; i < n; i++) {
+    // F4: fixes on the two sides of a composite seam are not one path — forget
+    // the previous segment so no crossing is invented across the gap.
+    while (nextSeam < seamRows.length && i >= seamRows[nextSeam]) {
+      before = prev = curFixFirst = -1
+      nextSeam++
+    }
     if (!valid[i]) continue
     if (prev >= 0) {
       const p1 = project(lat[prev], lon[prev], lat0, lon0, cosLat0)
@@ -331,7 +373,8 @@ function collectLineCrossings(
  * scale). A crossing marks a lap boundary at sample i+1. Apply the direction
  * filter and minLapMs debounce. Returns laps BETWEEN consecutive crossings
  * (N crossings -> N-1 laps); the partial out-lap before the first crossing and
- * in-lap after the last are NOT laps.
+ * in-lap after the last are NOT laps. On a composite record
+ * (`track.seamRows`) no crossing or lap spans a segment seam.
  *
  * `timeMs` is the per-sample time axis. Its units and `minLapMs` must match;
  * the default minLapMs (5000) assumes milliseconds.
@@ -365,12 +408,18 @@ export function detectLapsByLine(
   // previously kept one, keeping the earliest of a cluster.
   const kept: Crossing[] = []
   for (const c of directed) {
-    if (kept.length === 0 || c.t - kept[kept.length - 1].t >= minLapMs) {
+    const last = kept[kept.length - 1]
+    // Never debounce across a seam (the two recordings' clocks may overlap).
+    if (
+      !last ||
+      spansSeam({ startIdx: last.idx, endIdx: c.idx }, track.seamRows) ||
+      c.t - last.t >= minLapMs
+    ) {
       kept.push(c)
     }
   }
 
-  return lapsFromCrossings(kept)
+  return dropSeamLaps(lapsFromCrossings(kept), track.seamRows)
 }
 
 /**
@@ -386,6 +435,7 @@ export function detectLapsByLine(
  * undocumented IR_LapTime counter here: its clock and reset semantics are not
  * verified.
  * Returns [] if there is no IR_LapNumber channel or fewer than two boundaries.
+ * Intervals spanning a composite seam (`meta.seamRows`) are dropped.
  *
  * `timeMs` is the per-sample time axis; its units determine lapTimeMs units.
  */
@@ -409,7 +459,7 @@ export function detectLapsByChannel(
       lapTimeMs: times[i + 1] - times[i],
     })
   }
-  return laps
+  return dropSeamLaps(laps, session.meta.seamRows)
 }
 
 /** Search window (ms) around an ECU counter step for the matching GPS crossing. */
@@ -487,15 +537,19 @@ export function inferLapLineFromChannel(
   const boundaries = lapChannelBoundaries(session)
   if (boundaries.length === 0) return null
   const points: Array<{ idx: number; lat: number; lon: number; hx: number; hy: number }> = []
+  const seamRows = session.meta.seamRows ?? []
   for (const boundary of boundaries) {
+    // F4: the heading must come from fixes of the boundary's own segment.
+    const lo = seamRows.filter((row) => row <= boundary).pop() ?? 0
+    const hi = seamRows.find((row) => row > boundary) ?? track.valid.length
     let idx = boundary
-    while (idx < track.valid.length && !track.valid[idx]) idx++
-    if (idx >= track.valid.length) continue
+    while (idx < hi && !track.valid[idx]) idx++
+    if (idx >= hi) continue
     let before = idx - 1
-    while (before >= 0 && (!track.valid[before] || (track.lat[before] === track.lat[idx] && track.lon[before] === track.lon[idx]))) before--
+    while (before >= lo && (!track.valid[before] || (track.lat[before] === track.lat[idx] && track.lon[before] === track.lon[idx]))) before--
     let after = idx + 1
-    while (after < track.valid.length && (!track.valid[after] || (track.lat[after] === track.lat[idx] && track.lon[after] === track.lon[idx]))) after++
-    if (before < 0 || after >= track.valid.length) continue
+    while (after < hi && (!track.valid[after] || (track.lat[after] === track.lat[idx] && track.lon[after] === track.lon[idx]))) after++
+    if (before < lo || after >= hi) continue
     const cosLat = Math.cos(toRadians(track.lat[idx])) || 1
     const hx = (track.lon[after] - track.lon[before]) * cosLat
     const hy = track.lat[after] - track.lat[before]
