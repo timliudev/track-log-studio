@@ -28,7 +28,7 @@ function ddmmyy(d: number, m: number, y: number): string {
  * GPS handling than the original.
  *
  * Fixed RC3 slots are auto-filled and not user-selectable:
- *  - xacc/yacc/zacc from TC_Xforce/Yforce/Zforce / 1000 (G)
+ *  - xacc/yacc/zacc from TC_Xforce/Yforce/Zforce in G (÷1000 unless already g)
  *  - gyrox/y/z from TC_Xangle_dps/Yangle_dps/Zangle_dps (deg/s) when present
  *  - rpm/d1 from RPM
  *
@@ -76,6 +76,11 @@ export class Rc3NmeaExporter implements Exporter {
     const cGy = arr('TC_Yangle_dps')
     const cGz = arr('TC_Zangle_dps')
     const cRpm = arr('RPM')
+    // Force channels are milli-g from the ECU, but already g after a .vbo re-import.
+    const perG = (name: string): number => (session.get(name)?.unit?.toLowerCase() === 'g' ? 1 : 1000)
+    const xPerG = perG('TC_Xforce')
+    const yPerG = perG('TC_Yforce')
+    const zPerG = perG('TC_Zforce')
 
     const slots = SLOT_IDS.map((id) => {
       const m = mapping[id]
@@ -99,9 +104,9 @@ export class Rc3NmeaExporter implements Exporter {
     const buildRc3 = (i: number, timeField: string, countField: string): string => {
       // Accel/gyro come from the Race Module's IMU — emit empty (not a fake 0)
       // when those columns are absent.
-      const xacc = cXf ? fmt(get(cXf, i) / 1000) : ''
-      const yacc = cYf ? fmt(get(cYf, i) / 1000) : ''
-      const zacc = cZf ? fmt(get(cZf, i) / 1000) : ''
+      const xacc = cXf ? fmt(get(cXf, i) / xPerG) : ''
+      const yacc = cYf ? fmt(get(cYf, i) / yPerG) : ''
+      const zacc = cZf ? fmt(get(cZf, i) / zPerG) : ''
       const gx = cGx ? fmt(get(cGx, i), 3) : ''
       const gy = cGy ? fmt(get(cGy, i), 3) : ''
       const gz = cGz ? fmt(get(cGz, i), 3) : ''

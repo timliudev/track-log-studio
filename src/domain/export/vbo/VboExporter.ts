@@ -12,6 +12,7 @@ import {
   SEMANTIC,
   humanize,
   isRcIdentifier,
+  semanticScale,
 } from './semantic'
 import { encodeExportMetadata, normalizeExportMetadata, type ExportMetadata } from '@/domain/export/metadata'
 
@@ -379,7 +380,12 @@ export function buildVboCatalog(session: LogSession): VboCatalog {
     if (sem) {
       entries.push({
         ch,
-        fixed: { rcName: `rc_${sem.ident}`, scale: sem.scale, unit: sem.unit, kind: 'semantic' },
+        fixed: {
+          rcName: `rc_${sem.ident}`,
+          scale: semanticScale(sem, ch.unit),
+          unit: sem.unit,
+          kind: 'semantic',
+        },
       })
     } else if (isRcIdentifier(name)) {
       // Preserve the source-supplied unit (B123) — 'raw' only when the
