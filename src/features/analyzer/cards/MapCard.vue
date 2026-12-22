@@ -6,6 +6,7 @@ import type { AnalyzerCardContext } from '../analyzerCardContext'
 import TrackMap from '../TrackMap.vue'
 import { prefersReducedMotion } from '@/composables/useFlipAnimation'
 import { useSettingsStore } from '@/stores/settingsStore'
+import { useChannelAliasStore } from '@/stores/channelAliasStore'
 import {
   playbackDomain,
   advanceByTime,
@@ -97,6 +98,7 @@ const { t } = useI18n()
 // down to TrackMap as a plain prop, rather than TrackMap reading the store
 // itself.
 const { trackLineSmoothing } = storeToRefs(useSettingsStore())
+const channelAliasStore = useChannelAliasStore()
 
 // --- ⑤/⑥ playback ---------------------------------------------------------
 
@@ -271,7 +273,7 @@ onBeforeUnmount(() => stopPlay())
     <span class="tc-end">{{ fmtVal(heatNorm.min) }}</span>
     <span class="tc-bar" :style="{ background: legendGradient }" />
     <span class="tc-end">{{ fmtVal(heatNorm.max) }}</span>
-    <span class="tc-name">{{ trackChannel }}</span>
+    <span class="tc-name">{{ channelAliasStore.labelFor(trackChannel ?? '') }}</span>
   </div>
   <p v-if="!mapMaximized" class="line-hint">{{ t('analyzer.lineHint') }}</p>
   <div v-if="!mapMaximized" class="laps">

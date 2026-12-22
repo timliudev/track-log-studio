@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import LapTableView from '@/features/analyzer/LapTableView.vue'
@@ -29,6 +30,9 @@ function mountView(props: Record<string, unknown> = {}, slots: Record<string, st
     global: { plugins: [i18nPlugin()], directives: { tooltip: {} } },
   })
 }
+
+// Channel column headers read the user's channel names from a store (F7).
+beforeEach(() => setActivePinia(createPinia()))
 
 describe('LapTableView', () => {
   it('renders the built-in #/time/distance columns plus any configured columns, shared by primary + comparison', () => {

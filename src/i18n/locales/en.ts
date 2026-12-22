@@ -29,7 +29,7 @@ export default {
     transfer: {
       heading: 'Settings export / import',
       description:
-        'Export/import appearance settings (theme/language/timezone) and drivetrain settings; optionally include the dashboard layout too.',
+        'Export/import appearance settings (theme/language/timezone), drivetrain settings and RC3 channel names; optionally include the dashboard layout too.',
       includeLayout: 'Include dashboard layout',
       exportButton: 'Export settings',
       importButton: 'Import settings…',
@@ -833,6 +833,24 @@ export default {
   },
   converter: {
     suspensionToggle: 'Suspension calibration (click to expand)',
+    channelAlias: {
+      toggle: 'RC3 channel names (click to expand)',
+      hint: '.rcz files carry no names for analog/digital channels. Names set here are used on screen and as export column names (_ct.vbo, .csv); the RaceChrono _rc.vbo keeps its rc_ identifiers. Units are labels only, nothing is converted.',
+      preset: 'Name set',
+      presetName: 'Name set title',
+      defaultPresetName: 'Name set {n}',
+      newPreset: 'New set',
+      deletePreset: 'Delete set',
+      deleteConfirm: 'Delete the name set "{name}"?',
+      channel: 'Channel',
+      range: 'Observed range',
+      noData: 'No data',
+      name: 'Display name',
+      unit: 'Unit',
+      nameFor: 'Display name for {channel}',
+      unitFor: 'Unit for {channel}',
+      duplicate: 'Name already used — shown as "{label}"',
+    },
     notes: {
       racechrono: 'The converted .nmea is for importing into a RaceChrono DIY device.',
       importGuide: 'Import guide',

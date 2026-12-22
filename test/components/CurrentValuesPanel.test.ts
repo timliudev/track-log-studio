@@ -3,6 +3,7 @@ import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import CurrentValuesPanel from '@/features/analyzer/CurrentValuesPanel.vue'
 import { LogSession } from '@/domain/model/LogSession'
@@ -31,6 +32,7 @@ function installMemoryLocalStorage(): void {
 beforeEach(() => {
   installMemoryLocalStorage()
   localStorage.clear()
+  setActivePinia(createPinia())
 })
 
 function channel(name: string, data: number[], unit?: string): Channel {

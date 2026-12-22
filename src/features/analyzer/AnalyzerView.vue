@@ -23,6 +23,7 @@ import { useLapStore } from '@/stores/lapStore'
 import { useSectorStore } from '@/stores/sectorStore'
 import { useDrivetrainStore } from '@/stores/drivetrainStore'
 import { useSuspensionStore } from '@/stores/suspensionStore'
+import { useChannelAliasStore } from '@/stores/channelAliasStore'
 import { PARTS } from '@/domain/units/suspension'
 import { isFlagEnabled } from '@/config/featureFlags'
 import { CARD_GROUPS, STATIC_CARD_GROUP } from '@/domain/layout/cardGroups'
@@ -66,6 +67,7 @@ const lapStore = useLapStore()
 const sectorStore = useSectorStore()
 const drivetrainStore = useDrivetrainStore()
 const suspensionStore = useSuspensionStore()
+const channelAliasStore = useChannelAliasStore()
 const {
   charts,
   xAxis,
@@ -327,7 +329,7 @@ function onAccelClear(): void {
 // ONLY channel picker on the page; TrackChannelPanel owns rendering it.
 const channelOptions = computed(() =>
   (session.value?.channels ?? [])
-    .map((c) => ({ name: c.name, description: c.description }))
+    .map(channelAliasStore.optionFor)
     .sort((a, b) => a.name.localeCompare(b.name)),
 )
 

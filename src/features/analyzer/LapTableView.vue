@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import type { LapMetricColumn } from '@/stores/lapStore'
+import { useChannelAliasStore } from '@/stores/channelAliasStore'
 import type { LapTableRow } from '@/domain/analysis/sessionLapSummary'
 import { formatLapTime, formatLapDistanceKm, formatLapMetricCell } from '@/domain/analysis/format'
 import { columnHeader as sharedColumnHeader } from './lapColumnHeader'
@@ -40,8 +41,14 @@ const emit = defineEmits<{ 'row-click': [number] }>()
 
 const { t } = useI18n()
 
+const channelAliasStore = useChannelAliasStore()
 function columnHeader(metric: LapMetricColumn['metric']): string {
-  return sharedColumnHeader(t, metric)
+  return sharedColumnHeader(
+    t,
+    metric.kind === 'channel'
+      ? { ...metric, channel: channelAliasStore.labelFor(metric.channel) }
+      : metric,
+  )
 }
 
 function selected(index: number): boolean {
