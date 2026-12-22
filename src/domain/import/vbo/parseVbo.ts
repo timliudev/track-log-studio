@@ -378,7 +378,10 @@ export function parseVbo(text: string, maxTextChars: number = MAX_VBO_TEXT_CHARS
   }
 
   // Parse the [data] grid into one Float32Array per column.
+  // The time column is also held in float64: Float32 steps an afternoon
+  // HHMMSS.sss value by ~16 ms.
   const timeColIdx = columns.indexOf('time')
+  const timeValues = new Float64Array(timeColIdx >= 0 ? n : 0)
   let firstTimeValue: number | null = null
   const colData: Float32Array[] = columns.map(() => new Float32Array(n))
   for (let i = 0; i < n; i++) {
@@ -386,9 +389,10 @@ export function parseVbo(text: string, maxTextChars: number = MAX_VBO_TEXT_CHARS
     for (let c = 0; c < ncol; c++) {
       const v = Number(fields[c])
       colData[c][i] = Number.isFinite(v) ? v : NaN
-      // Keep the first finite time cell at full float64 precision (Float32
-      // storage is only ~8 ms at HHMMSS magnitudes) for the start instant.
-      if (c === timeColIdx && firstTimeValue === null && Number.isFinite(v)) firstTimeValue = v
+      if (c === timeColIdx) {
+        timeValues[i] = v
+        if (firstTimeValue === null && Number.isFinite(v)) firstTimeValue = v
+      }
     }
   }
 
@@ -422,9 +426,8 @@ export function parseVbo(text: string, maxTextChars: number = MAX_VBO_TEXT_CHARS
     const elapsed = new Float32Array(n)
     let t0Ms = 0
     let haveT0 = false
-    const timeCol = colData[timeIdx]
     for (let i = 0; i < n; i++) {
-      const parts = decodeVboTime(timeCol[i])
+      const parts = decodeVboTime(timeValues[i])
       if (!parts) {
         utcHh[i] = NaN
         utcMm[i] = NaN
