@@ -58,8 +58,6 @@ function toggleAnalysisFile(id: number): void {
   const prevPrimary = analyzer.activeFileId
   const wasComparison = analyzer.selectedSessions.includes(id)
   const next = toggleIncludedSession(selectionState(), id)
-  applySelection(next)
-  if (wasComparison && !next.comparisonIds.includes(id)) lapStore.clearSessionSelection(id)
   // Unchecking the PRIMARY itself promotes the first comparison in its place
   // (see toggleIncludedSession) — the promoted recording's own per-lap state
   // needs to become the new primary-facet state, same migration `makePrimary`
@@ -68,12 +66,16 @@ function toggleAnalysisFile(id: number): void {
   if (id === prevPrimary && next.primaryId !== prevPrimary && next.primaryId != null) {
     lapStore.swapPrimarySession(null, next.primaryId)
   }
+  // After the swap: see useAnalyzerSelectionSync's ordering note.
+  applySelection(next)
+  if (wasComparison && !next.comparisonIds.includes(id)) lapStore.clearSessionSelection(id)
 }
 
 function makePrimary(id: number): void {
   const prevPrimary = analyzer.activeFileId
-  applySelection(promotePrimarySession(selectionState(), id))
+  // Swap first: see useAnalyzerSelectionSync's ordering note.
   if (prevPrimary != null) lapStore.swapPrimarySession(prevPrimary, id)
+  applySelection(promotePrimarySession(selectionState(), id))
 }
 
 /** File input accept list, derived from the importer registry plus .zip. */

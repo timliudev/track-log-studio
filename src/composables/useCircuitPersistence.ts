@@ -1,4 +1,4 @@
-import { ref, watch, type Ref } from 'vue'
+import { getCurrentScope, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { useActiveSession } from '@/composables/useActiveSession'
 import { useLapStore } from '@/stores/lapStore'
 import { useSectorStore } from '@/stores/sectorStore'
@@ -101,23 +101,36 @@ export function useCircuitPersistence(): {
   // trackId currently in effect for activeKey (null if none / local-only),
   // mirrored into the next auto-save so flow ① keeps resolving to it.
   let activeTrackId: string | null = null
-  // True once auto-restore has run (or been skipped) for the current track,
-  // so the save-side watcher doesn't fire (and overwrite a saved setup with
-  // the pre-restore defaults) while restore is still in flight.
-  let restoreSettled = false
+  // The track whose auto-restore has run (or been skipped). Saving is only
+  // allowed while it is still the active one: not while a restore is in flight
+  // (that would overwrite the saved setup with pre-restore defaults), and not
+  // between a file switch and this composable's watcher seeing it (the live
+  // line/gates may already belong to the new file).
+  let settledTrack: typeof track.value = null
+  // Bumped per track change and on dispose, to drop superseded restores.
+  let generation = 0
 
   // One timer per circuit. A pending save for circuit A must neither be
   // cancelled by an edit to circuit B nor read B's live Pinia state when it
   // eventually fires.
-  const saveTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const pendingSaves = new Map<string, { timer: ReturnType<typeof setTimeout>; run: () => void }>()
+  const writes = new Set<Promise<void>>()
+
+  /** Write every debounced save now, so a following read sees it. */
+  async function flushSaves(): Promise<void> {
+    for (const { timer, run } of [...pendingSaves.values()]) {
+      clearTimeout(timer)
+      run()
+    }
+    await Promise.allSettled(writes)
+  }
 
   function scheduleSave(): void {
-    if (!activeKey || !restoreSettled) return
+    if (!activeKey || !settledTrack || track.value !== settledTrack) return
     const key = activeKey
     const exactKey = trackKey
     const trackId = activeTrackId
-    const previousTimer = saveTimers.get(key)
-    if (previousTimer) clearTimeout(previousTimer)
+    clearTimeout(pendingSaves.get(key)?.timer)
     // Snapshot now, before a possible file switch. `toPlainSetup` also strips
     // Vue proxies so the delayed IndexedDB write is structured-cloneable.
     const setup = toPlainSetup({
@@ -128,11 +141,12 @@ export function useCircuitPersistence(): {
       columns: lapStore.columns,
       updatedAt: Date.now(),
     })
-    const timer = setTimeout(() => {
-      saveTimers.delete(key)
-      void save(setup, exactKey)
-    }, SAVE_DEBOUNCE_MS)
-    saveTimers.set(key, timer)
+    const run = (): void => {
+      pendingSaves.delete(key)
+      const write: Promise<void> = save(setup, exactKey).finally(() => writes.delete(write))
+      writes.add(write)
+    }
+    pendingSaves.set(key, { timer: setTimeout(run, SAVE_DEBOUNCE_MS), run })
   }
 
   /** A record under the track's own key wins the next restore, so if one has
@@ -157,14 +171,20 @@ export function useCircuitPersistence(): {
     for (const col of columns) lapStore.addColumn(col.metric)
   }
 
-  async function restoreFor(key: string, at: { lat: number; lon: number }): Promise<void> {
+  async function restoreFor(
+    target: NonNullable<typeof track.value>,
+    key: string,
+    at: { lat: number; lon: number },
+  ): Promise<void> {
+    const mine = generation
     ambiguousMatches.value = null
     appliedSharedTrack.value = null
+    if (pendingSaves.size > 0 || writes.size > 0) await flushSaves()
     const saved =
       (await getCircuitSetup(key)) ?? nearestCircuitMatch(key, await listCircuitSetups(), at)
     // The active track may have changed again while this await was in
-    // flight; only apply the restore if it's still for the current circuit.
-    if (trackKey !== key) return
+    // flight (or the analyzer closed); only apply a restore that is current.
+    if (mine !== generation) return
     if (saved && saved.key !== key) activeKey = saved.key
 
     const match = resolveMatch(key, saved, trackLibrary.tracks)
@@ -188,7 +208,7 @@ export function useCircuitPersistence(): {
         break
     }
     if (saved) applyColumns(saved.columns)
-    restoreSettled = true
+    settledTrack = target
     circuitGeometryOrigin.value = origin
     circuitRestoreEpoch.value++
   }
@@ -237,18 +257,19 @@ export function useCircuitPersistence(): {
     track,
     (next, prev) => {
       if (next === prev) return
-      restoreSettled = false
+      generation++
+      settledTrack = null
       circuitGeometryOrigin.value = 'pending'
       trackKey = next ? circuitKey(next) : null
       activeKey = trackKey
       if (next && trackKey) {
-        void restoreFor(trackKey, circuitCentroid(next)!)
+        void restoreFor(next, trackKey, circuitCentroid(next)!)
       } else {
         // No GPS to key by — nothing to restore; allow saves to no-op (guarded
         // by `activeKey` being null in scheduleSave, so this is just clarity).
         ambiguousMatches.value = null
         appliedSharedTrack.value = null
-        restoreSettled = true
+        settledTrack = next
       }
     },
     { immediate: true },
@@ -264,6 +285,15 @@ export function useCircuitPersistence(): {
   watch(() => lapStore.line, scheduleSave, { deep: true })
   watch(() => sectorStore.gates, scheduleSave, { deep: true })
   watch(() => lapStore.columns, scheduleSave, { deep: true })
+
+  // A restore still reading when the analyzer closes must not apply to
+  // whatever is primary by then; a remount must read what was just edited.
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      generation++
+      void flushSaves()
+    })
+  }
 
   return {
     ambiguousMatches,
