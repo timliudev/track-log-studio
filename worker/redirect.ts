@@ -27,6 +27,9 @@ export const CANONICAL_ORIGIN = 'https://tracklogstudio.timliudev.com'
  */
 export function redirectWorkersDevToCanonical(url: URL): Response | null {
   if (url.hostname !== WORKERS_DEV_HOST) return null
-  const target = new URL(url.pathname + url.search + url.hash, CANONICAL_ORIGIN)
+  // Concatenate instead of `new URL(path, CANONICAL_ORIGIN)`: a path starting
+  // with `//` would be read as protocol-relative and replace the host.
+  // `pathname` of an http(s) URL always starts with `/`, so the origin is fixed.
+  const target = new URL(CANONICAL_ORIGIN + url.pathname + url.search + url.hash)
   return Response.redirect(target.toString(), 301)
 }
