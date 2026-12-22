@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { baseCompile } from '@intlify/message-compiler'
+import { createI18n } from 'vue-i18n'
 import en from '@/i18n/locales/en'
 import zhHant from '@/i18n/locales/zh-Hant'
 
@@ -39,5 +40,13 @@ describe('locale messages', () => {
 
   it('both locales have the same keys', () => {
     expect([...locales.en.keys()].sort()).toEqual([...locales['zh-Hant'].keys()].sort())
+  })
+})
+
+describe('en: counts read correctly for one lap', () => {
+  const t = createI18n({ legacy: false, locale: 'en', messages: { en } }).global.t
+
+  it.each(['lapBandExcluded', 'lapDistanceBandExcluded', 'sectorInvalidCount'])('%s', (key) => {
+    expect(t(`analyzer.${key}`, { x: 1 })).not.toMatch(/\b1 laps\b/)
   })
 })
