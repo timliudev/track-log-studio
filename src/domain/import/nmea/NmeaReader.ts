@@ -25,6 +25,8 @@ export class NmeaParseError extends Error {
 export interface NmeaFix {
   /** Milliseconds within the UTC day (from the time field). */
   timeMs: number
+  /** Epoch ms of the RMC date's UTC midnight; NaN when absent or invalid. */
+  dayMs: number
   /** Decimal degrees. */
   lat: number
   lon: number
@@ -66,6 +68,20 @@ function parseTimeMs(t: string): number {
 }
 
 /**
+ * "ddmmyy" → epoch ms of that UTC day. `010100` is the placeholder our own
+ * exporter writes when the source had no date, so it counts as no date.
+ */
+function parseDayMs(date: string | undefined): number {
+  if (!date || date === '010100' || !/^\d{6}$/.test(date)) return NaN
+  const day = Number(date.slice(0, 2))
+  const month = Number(date.slice(2, 4))
+  const yy = Number(date.slice(4))
+  const ms = Date.UTC((yy < 80 ? 2000 : 1900) + yy, month - 1, day)
+  const d = new Date(ms)
+  return d.getUTCDate() === day && d.getUTCMonth() === month - 1 ? ms : NaN
+}
+
+/**
  * Parse a RaceChrono / NMEA 0183 stream into a GPS track. Reads the active
  * $GxRMC sentences (validity 'A'), with checksum validation. This is the input
  * counterpart to Rc3NmeaExporter and the GPS source for the merge feature
@@ -104,6 +120,7 @@ export function parseNmea(text: string, maxTextChars: number = MAX_NMEA_TEXT_CHA
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue
       fixes.push({
         timeMs: parseTimeMs(f[1]),
+        dayMs: parseDayMs(f[9]),
         lat,
         lon,
         speedKnots: Number(f[7]) || 0,
