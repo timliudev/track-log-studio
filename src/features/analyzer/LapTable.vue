@@ -302,7 +302,6 @@ const allLapsBandExcluded = computed(() => {
             class="swatch"
             :style="{ background: swatchColor(row.index) }"
           />
-          {{ row.index + 1 }}
         </div>
       </template>
     </LapTableView>

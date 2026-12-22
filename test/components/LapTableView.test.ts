@@ -95,4 +95,20 @@ describe('LapTableView', () => {
     const readonly = mountView({ rows: [row()], readonly: true })
     expect(readonly.find('table').attributes('aria-readonly')).toBe('true')
   })
+
+  it('selects a lap through a real button that reports its state, once per activation', async () => {
+    const wrapper = mountView(
+      { rows: [row({ index: 0 }), row({ index: 1 })], isRowSelected: (i: number) => i === 1 },
+      { lead: '<span class="lead-cell">lead</span>' },
+    )
+    const buttons = wrapper.findAll('tbody button.lap-number')
+    expect(buttons.map((b) => b.text())).toEqual(['1', '2'])
+    expect(buttons.map((b) => b.attributes('type'))).toEqual(['button', 'button'])
+    expect(buttons.map((b) => b.attributes('aria-pressed'))).toEqual(['false', 'true'])
+    expect(buttons[1]!.attributes('aria-label')).toBe('第 2 圈')
+
+    // Enter/Space on a button arrive as a click, which must not also reach the row.
+    await buttons[1]!.trigger('click')
+    expect(wrapper.emitted('row-click')).toEqual([[1]])
+  })
 })
