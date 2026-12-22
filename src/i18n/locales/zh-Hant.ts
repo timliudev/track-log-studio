@@ -28,7 +28,7 @@ export default {
     current: '目前套用：{value}',
     transfer: {
       heading: '設定匯出 / 匯入',
-      description: '匯出／匯入外觀設定（主題／語言／時區）與傳動系統設定；可另外勾選是否一併包含 dashboard 版面配置。',
+      description: '匯出／匯入外觀設定（主題／語言／時區）、傳動系統設定與 RC3 頻道命名；可另外勾選是否一併包含 dashboard 版面配置。',
       includeLayout: '包含 dashboard 版面配置',
       exportButton: '匯出設定',
       importButton: '匯入設定…',
@@ -823,6 +823,24 @@ export default {
   },
   converter: {
     suspensionToggle: '避震校正（點擊展開）',
+    channelAlias: {
+      toggle: 'RC3 頻道命名（點擊展開）',
+      hint: '.rcz 不含類比／數位頻道的名稱。這裡設定的名稱會用在畫面與匯出欄名（_ct.vbo、.csv）；RaceChrono 用的 _rc.vbo 欄名維持 rc_ 代號。單位只是標籤，不做換算。',
+      preset: '命名組',
+      presetName: '命名組名稱',
+      defaultPresetName: '命名組 {n}',
+      newPreset: '新增命名組',
+      deletePreset: '刪除命名組',
+      deleteConfirm: '確定刪除命名組「{name}」？',
+      channel: '頻道',
+      range: '實測範圍',
+      noData: '無資料',
+      name: '顯示名稱',
+      unit: '單位',
+      nameFor: '{channel} 的顯示名稱',
+      unitFor: '{channel} 的單位',
+      duplicate: '名稱重複，實際使用「{label}」',
+    },
     notes: {
       racechrono: '轉換後的 .nmea 檔供 RaceChrono DIY 裝置匯入使用。',
       importGuide: '匯入說明',

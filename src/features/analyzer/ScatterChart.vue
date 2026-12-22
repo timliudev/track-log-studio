@@ -16,6 +16,7 @@ import {
   resolveComparisonLapPicks,
 } from '@/domain/analysis/multiSessionScatter'
 import { useLapStore } from '@/stores/lapStore'
+import { useChannelAliasStore } from '@/stores/channelAliasStore'
 
 // A10+A12 — XY scatter chart TYPE: any two channels, managed exactly like
 // timeseries charts (multiple instances, per-chart config, remove button).
@@ -71,12 +72,13 @@ const props = defineProps<{
 const { t } = useI18n()
 const analyzer = useAnalyzerStore()
 const lapStore = useLapStore()
+const channelAliasStore = useChannelAliasStore()
 
 const allChannels = computed(() => {
   const s = props.session
   if (!s) return []
   return s.channels
-    .map((c) => ({ name: c.name, description: c.description }))
+    .map(channelAliasStore.optionFor)
     .sort((a, b) => a.name.localeCompare(b.name))
 })
 
@@ -102,6 +104,9 @@ function setEqualAspect(on: boolean): void {
 // scatter. Persisted alongside X/Y/equalAspect (same "one field, one setter"
 // contract) — see analyzerStore's setChartColorChannel.
 const colorChannel = computed(() => props.chart.colorChannel)
+// Axis captions only — every data lookup keeps using the raw channel names.
+const axisLabel = (name: string | null): string | null =>
+  name === null ? null : channelAliasStore.labelFor(name)
 function setColorChannel(name: string | null): void {
   analyzer.setChartColorChannel(props.chart.id, name)
 }
@@ -304,9 +309,9 @@ const aspectAutoHint = computed(() =>
       v-if="is3d"
       class="chart-fill"
       :series="ggSeries"
-      :x-name="xChannel"
-      :y-name="yChannel"
-      :z-name="colorChannel"
+      :x-name="axisLabel(xChannel)"
+      :y-name="axisLabel(yChannel)"
+      :z-name="axisLabel(colorChannel)"
       :fill-height="fillHeight"
       :equal-aspect="equalAspect"
       :include-outliers="includeOutliers"
@@ -316,8 +321,8 @@ const aspectAutoHint = computed(() =>
       class="chart-fill"
       :series="ggSeries"
       :axis-mode="axisMode"
-      :x-name="xChannel"
-      :y-name="yChannel"
+      :x-name="axisLabel(xChannel)"
+      :y-name="axisLabel(yChannel)"
       :fill-height="fillHeight"
       :equal-aspect="equalAspect"
     />

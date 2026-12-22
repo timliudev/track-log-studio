@@ -17,6 +17,7 @@ import {
 import { useCurrentValuesFieldPrefs } from '@/composables/useCurrentValuesFieldPrefs'
 import { cachedSessionChannelUpdateRates } from '@/composables/channelUpdateRateCache'
 import CardFillScroll from '@/components/CardFillScroll.vue'
+import { useChannelAliasStore } from '@/stores/channelAliasStore'
 
 const GPS_UPDATE_RATE_KEY = '__updateRateGps'
 const ECU_UPDATE_RATE_KEY = '__updateRateEcu'
@@ -52,6 +53,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const channelAliasStore = useChannelAliasStore()
 
 const elapsedTimeSec = computed(() => (props.session ? timeSeconds(props.session) : null))
 
@@ -67,7 +69,12 @@ const fields = computed<CurrentValueField[]>(() => {
   const s = props.session
   const elapsed = elapsedTimeSec.value
   if (!s || !elapsed) return []
-  const built = buildCurrentValueFields(s, elapsed, index.value, t('analyzer.currentValues.time'))
+  const built = buildCurrentValueFields(s, elapsed, index.value, t('analyzer.currentValues.time')).map(
+    (f) =>
+      f.kind === 'channel'
+        ? { ...f, label: channelAliasStore.labelFor(f.key), unit: channelAliasStore.unitFor(f.key, f.unit) }
+        : f,
+  )
   const rates = updateRates.value
   built.splice(
     1,

@@ -25,6 +25,11 @@ const open = ref(false)
 const query = ref('')
 const searchEl = ref<HTMLInputElement | null>(null)
 
+/** A renamed channel's option carries the raw name as `value`; show its label. */
+const selectedLabel = computed(
+  () => props.options.find((o) => o.value === props.modelValue)?.name ?? props.modelValue,
+)
+
 const filtered = computed<Option[]>(() => {
   const q = query.value.trim().toLowerCase()
   if (!q) return props.options
@@ -65,7 +70,7 @@ function onEnter(): void {
       :disabled="disabled"
       @click="openPanel"
     >
-      <span class="ss-value">{{ modelValue ?? t('converter.mapping.none') }}</span>
+      <span class="ss-value">{{ selectedLabel ?? t('converter.mapping.none') }}</span>
       <span class="ss-caret" aria-hidden="true">▾</span>
     </button>
 

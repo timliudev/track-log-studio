@@ -33,6 +33,7 @@ import {
 import type { ComparisonSession } from '@/composables/useSessionComparison'
 import { toCvtTraceConfig, useDrivetrainStore } from '@/stores/drivetrainStore'
 import { useChannelRoleStore } from '@/stores/channelRoleStore'
+import { useChannelAliasStore } from '@/stores/channelAliasStore'
 import UPlotChart from '@/components/UPlotChart.vue'
 import SearchableSelect from '@/components/SearchableSelect.vue'
 import { cachedChannelUpdateRateHz } from '@/composables/channelUpdateRateCache'
@@ -78,6 +79,7 @@ const lapStore = useLapStore()
 const settings = useSettingsStore()
 const drivetrain = useDrivetrainStore()
 const channelRoleStore = useChannelRoleStore()
+const channelAliasStore = useChannelAliasStore()
 const { tzOverride, centreCursorMode } = storeToRefs(settings)
 const documentTheme = useDocumentTheme()
 
@@ -113,7 +115,7 @@ function channelLabel(id: string): string {
     [CVT_FRONT_DISPLACEMENT_CHANNEL]: 'analyzer.gear.frontSheaveDisplacementSeriesLabel',
     [CVT_REAR_DISPLACEMENT_CHANNEL]: 'analyzer.gear.rearSheaveDisplacementSeriesLabel',
   }
-  return keys[id] ? t(keys[id]) as string : id
+  return keys[id] ? t(keys[id]) as string : channelAliasStore.labelFor(id)
 }
 
 function channelDescription(id: string): string {
@@ -130,7 +132,7 @@ const canEditChannels = computed(() => props.chart != null || props.channelIds !
 
 const allChannels = computed<Array<{ name: string; value?: string; description?: string }>>(() =>
   [
-    ...props.session.channels.map((c) => ({ name: c.name, description: c.description })),
+    ...props.session.channels.map(channelAliasStore.optionFor),
     ...availableDerivedAnalyzerChannels(props.session, derivedContext.value).map((id) => ({
       name: channelLabel(id),
       value: id,
@@ -159,7 +161,10 @@ const present = computed(() => presentSources.value.map((source) => source.name)
 // cursor moves. The raw channel id remains the scale key below; B81 can use
 // this map to group compatible units without changing persisted channel ids.
 const unitsByChannel = computed(() => new Map(
-  presentSources.value.flatMap((source) => source.unit ? [[source.name, source.unit] as const] : []),
+  presentSources.value.flatMap((source) => {
+    const unit = channelAliasStore.unitFor(source.name, source.unit)
+    return unit ? [[source.name, unit] as const] : []
+  }),
 ))
 function channelDisplayLabel(id: string): string {
   const unit = unitsByChannel.value.get(id)

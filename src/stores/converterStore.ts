@@ -15,6 +15,7 @@ import {
 } from '@/domain/units/suspension'
 import { useSuspensionStore } from '@/stores/suspensionStore'
 import { useFileStore } from '@/stores/fileStore'
+import { useChannelAliasStore } from '@/stores/channelAliasStore'
 import { withSuspensionCalibration } from '@/domain/export/metadata'
 
 export interface SavedPreset {
@@ -105,6 +106,7 @@ export const useConverterStore = defineStore('converter', () => {
 
   const suspension = useSuspensionStore()
   const fileStore = useFileStore()
+  const channelAliasStore = useChannelAliasStore()
 
   /** Channels available across all successfully parsed logs (for the picker). */
   const availableChannels = computed<{ name: string; description?: string }[]>(() => {
@@ -139,7 +141,10 @@ export const useConverterStore = defineStore('converter', () => {
     if (!file) return []
     const session = fileStore.getSession(file.id)
     if (!session) return []
-    return buildVboDisplayMap(applyDerivedChannels(session, suspension.config))
+    return buildVboDisplayMap(
+      applyDerivedChannels(session, suspension.config),
+      channelAliasStore.aliases,
+    )
   })
 
   // --- Thin delegation wrappers (keeps backward compat with tests) ---
@@ -218,6 +223,7 @@ export const useConverterStore = defineStore('converter', () => {
         const stem = stemOf(f.name)
         const options: ExportOptions = {
           metadata: withSuspensionCalibration(fileStore.getExportMetadata(f.id), suspension.config),
+          channelAliases: channelAliasStore.aliases,
           ...(format.id === 'nmea' ? { mapping: mapping.value } : {}),
         }
         for (const art of format.exportSession(augmented, f.name, options)) {

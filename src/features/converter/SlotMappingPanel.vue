@@ -3,12 +3,20 @@ import { computed } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useConverterStore } from '@/stores/converterStore'
+import { useChannelAliasStore } from '@/stores/channelAliasStore'
 import type { SlotId } from '@/domain/export/rc3Nmea/mapping'
 import SearchableSelect from '@/components/SearchableSelect.vue'
 
 const { t } = useI18n()
 const store = useConverterStore()
 const { mapping, availableChannels } = storeToRefs(store)
+
+const channelAliasStore = useChannelAliasStore()
+const slotOptions = computed(() =>
+  availableChannels.value
+    .map(channelAliasStore.optionFor)
+    .sort((a, b) => a.name.localeCompare(b.name)),
+)
 
 const hasFiles = computed(() => availableChannels.value.length > 0)
 const accelPresent = computed(() =>
@@ -43,7 +51,7 @@ function onSlotChange(slot: SlotId, channel: string | null): void {
         <span class="slot-id">{{ slot }}</span>
         <SearchableSelect
           :model-value="mapping[slot].channel"
-          :options="availableChannels"
+          :options="slotOptions"
           :disabled="!hasFiles"
           @update:model-value="(v) => onSlotChange(slot, v)"
         />

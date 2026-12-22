@@ -2,6 +2,7 @@ import type { LogSession } from '@/domain/model/LogSession'
 import { makeFixResolver } from '@/domain/gps/gpsFix'
 import { GPS_CONSUMED } from '@/domain/export/vbo/semantic'
 import { exportMetadataHeader, type ExportMetadata } from '@/domain/export/metadata'
+import { resolveAliasLabels, type ChannelAliasTable } from '@/domain/raceChrono/channelAliases'
 
 /**
  * ECU/GPS columns that are either folded into the leading GPS_Lat/GPS_Lon/
@@ -120,7 +121,11 @@ function csvField(value: string): string {
  *    keeps all existing channel positions intact, and avoids non-standard
  *    leading comment lines which some telemetry importers treat as data.
  */
-export function convertToCsv(session: LogSession, metadata?: ExportMetadata): CsvArtifact[] {
+export function convertToCsv(
+  session: LogSession,
+  metadata?: ExportMetadata,
+  aliases: ChannelAliasTable = {},
+): CsvArtifact[] {
   const n = session.rowCount
   const timeCh = session.timeChannel?.data
   const fixResolver = makeFixResolver(session)
@@ -131,12 +136,13 @@ export function convertToCsv(session: LogSession, metadata?: ExportMetadata): Cs
   )
 
   const metadataHeader = exportMetadataHeader(metadata)
+  const labels = resolveAliasLabels(aliases, session.channels.map((c) => c.name))
   const header = [
     'Time',
     'GPS_Lat',
     'GPS_Lon',
     'GPS_Speed',
-    ...otherChannels.map((c) => c.name),
+    ...otherChannels.map((c) => labels.get(c.name) ?? c.name),
     ...(metadataHeader ? [metadataHeader] : []),
   ]
   const lines: string[] = [header.map(csvField).join(',')]

@@ -22,6 +22,7 @@ import { useI18n } from 'vue-i18n'
 import type { LogSession } from '@/domain/model/LogSession'
 import { overriddenChannelForRole, type ChannelRole } from '@/domain/analysis/channelRoles'
 import { useChannelRoleStore } from '@/stores/channelRoleStore'
+import { useChannelAliasStore } from '@/stores/channelAliasStore'
 
 const props = defineProps<{
   session: LogSession
@@ -34,6 +35,7 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const store = useChannelRoleStore()
+const channelAliasStore = useChannelAliasStore()
 
 const AUTO_VALUE = ''
 
@@ -62,12 +64,12 @@ function onChange(event: Event): void {
       <select :value="selected" @change="onChange">
         <option :value="AUTO_VALUE">{{ t('analyzer.channelRole.auto') }}</option>
         <option v-for="channel in session.channels" :key="channel.name" :value="channel.name">
-          {{ channel.name }}
+          {{ channelAliasStore.labelFor(channel.name) }}
         </option>
       </select>
     </label>
     <p v-if="selected !== AUTO_VALUE" class="applied-hint" role="status">
-      {{ t('analyzer.channelRole.applied', { channel: selected }) }}
+      {{ t('analyzer.channelRole.applied', { channel: channelAliasStore.labelFor(selected) }) }}
     </p>
   </div>
 </template>

@@ -19,6 +19,7 @@
 import { computed, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSuspensionStore } from '@/stores/suspensionStore'
+import { useChannelAliasStore } from '@/stores/channelAliasStore'
 import {
   PARTS,
   OUTPUT_NAME,
@@ -61,7 +62,8 @@ const checked = (e: Event): boolean => (e.target as HTMLInputElement).checked
 /** Every channel name (deduped, sorted) across all given sessions — the
  *  picker's option list. Not scoped to a single "format" — a channel named
  *  the same across sessions of different formats appears once. */
-const channelOptions = computed<{ name: string; description?: string }[]>(() => {
+const channelAliasStore = useChannelAliasStore()
+const channelOptions = computed(() => {
   const seen = new Map<string, string | undefined>()
   for (const s of props.sessions) {
     for (const ch of s.channels) {
@@ -69,7 +71,7 @@ const channelOptions = computed<{ name: string; description?: string }[]>(() => 
     }
   }
   return [...seen.entries()]
-    .map(([name, description]) => ({ name, description }))
+    .map(([name, description]) => channelAliasStore.optionFor({ name, description }))
     .sort((a, b) => a.name.localeCompare(b.name))
 })
 
