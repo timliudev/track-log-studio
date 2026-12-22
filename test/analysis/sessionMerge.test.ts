@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { mergeSessions, GPS_CHANNEL_NAMES } from '@/domain/analysis/sessionMerge'
+import { float64Data } from '@/domain/model/channelData'
 import { extractGpsTrack } from '@/domain/analysis/gpsTrack'
 import { LogSession } from '@/domain/model/LogSession'
 import type { Channel } from '@/domain/model/types'
@@ -236,5 +237,26 @@ describe('mergeSessions — position comes from the merged source', () => {
     const gps = new LogSession([channel('Time', [0, 1000]), channel('GPS_Speed', [1, 2])], meta)
     const track = mergedTrack(base, gps)
     expect([...track.lat]).toEqual([23, 23])
+  })
+})
+
+describe('mergeSessions position precision', () => {
+  it('keeps decimal-degree positions in float64', () => {
+    const position = (name: string, values: number[]): Channel => {
+      const data = float64Data(values.length)
+      data.set(values)
+      return { name, rawName: name, description: undefined, data }
+    }
+    const lat = [24.123456789, 24.123466789]
+    const lon = [121.123456789, 121.123466789]
+    const gps = new LogSession(
+      [channel('Time', [0, 1000]), position('GPS_Lat', lat), position('GPS_Lon', lon)],
+      { formatId: 'nmea', createdDate: null, headerInfo: {} },
+    )
+
+    const merged = mergeSessions(makeBase([0, 1000], [1, 2]), gps, { offsetMs: 0 })!
+
+    expect([...merged.find((c) => c.name === 'GPS_Lat')!.data]).toEqual(lat)
+    expect([...merged.find((c) => c.name === 'GPS_Lon')!.data]).toEqual(lon)
   })
 })

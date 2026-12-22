@@ -13,6 +13,7 @@
 
 import type { Channel } from '@/domain/model/types'
 import { makeFixResolver } from '@/domain/gps/gpsFix'
+import { float64Data, newChannelData } from '@/domain/model/channelData'
 
 /** GPS-family channel names to pull from the GPS session (superset; only present ones are merged). */
 export const GPS_CHANNEL_NAMES: readonly string[] = ['GPS_Lat', 'GPS_Lon', 'GPS_Speed', 'GPS_Course'] as const
@@ -115,8 +116,8 @@ function resamplePosition(
 
   const maxSpanMs = maxPositionSpanMs(gpsTimeMs)
   const n = baseTimeMs.length
-  const lat = new Float32Array(n).fill(NaN)
-  const lon = new Float32Array(n).fill(NaN)
+  const lat = float64Data(n).fill(NaN)
+  const lon = float64Data(n).fill(NaN)
   for (let i = 0; i < n; i++) {
     const t = baseTimeMs[i] - offsetMs
     // First source row at or after t.
@@ -206,7 +207,7 @@ export function mergeSessions(base: ChannelSource, gps: ChannelSource, opts: Mer
     const source = gps.get(name)
     if (!source) continue
 
-    const out = new Float32Array(n)
+    const out = newChannelData(name, n)
     for (let i = 0; i < n; i++) {
       const gpsInstant = baseTimeData[i] - offsetMs
       out[i] = sampleAt(gpsTimeData, source.data, gpsInstant)

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { buildCompositeSession, DEFAULT_MONOTONIC_COUNTER_CHANNELS } from '@/domain/analysis/sessionComposite'
+import { float64Data } from '@/domain/model/channelData'
 import { detectLapsByChannel } from '@/domain/analysis/laps'
 import { LogSession } from '@/domain/model/LogSession'
 import type { Channel } from '@/domain/model/types'
@@ -190,5 +191,25 @@ describe('buildCompositeSession', () => {
     const result = buildCompositeSession([a, b], { monotonicCounterChannels: ['MyCounter'] })!
     const counter = [...result.channels.find((c) => c.name === 'MyCounter')!.data]
     expect(counter).toEqual([0, 1, 1, 2])
+  })
+})
+
+describe('buildCompositeSession position precision', () => {
+  it('keeps decimal-degree positions in float64', () => {
+    const segment = (lon: number): LogSession => {
+      const data = float64Data(2)
+      data.set([lon, lon])
+      return makeSegment({
+        timeMs: [0, 1000],
+        speed: [1, 2],
+        extra: [{ name: 'GPS_Lon', rawName: 'GPS_Lon', description: undefined, data }],
+      })
+    }
+
+    const result = buildCompositeSession([segment(121.123456789), segment(121.987654321)])!
+
+    expect([...result.channels.find((c) => c.name === 'GPS_Lon')!.data]).toEqual([
+      121.123456789, 121.123456789, 121.987654321, 121.987654321,
+    ])
   })
 })
