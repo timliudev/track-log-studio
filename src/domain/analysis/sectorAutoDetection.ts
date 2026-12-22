@@ -1,6 +1,7 @@
 import type { GpsTrack } from './gpsTrack'
 import type { LapLine } from './laps'
-import { cornerGateLine, detectCorners, pickReferenceLap } from './cornerDetection'
+import { cornerGateLine, CURVATURE_DEFAULTS, detectCorners, pickReferenceLap } from './cornerDetection'
+import { cumulativeDistanceM } from './distance'
 import type { Lap } from '@/domain/model/Lap'
 import type { LogSession } from '@/domain/model/LogSession'
 
@@ -59,5 +60,14 @@ export function detectSectorGates(
   const lap = pickReferenceLap(track, laps, excludedLapIndices)
   if (!lap) return null
   const { corners } = detectCorners(session, track, lap.startIdx, lap.endIdx)
-  return corners.map((corner) => cornerGateLine(track, corner))
+  // The start/finish line (the lap's two ends) is itself a sector boundary, so
+  // the detector's own minimum corner spacing applies to it too: a gate closer
+  // than that would cut a sliver sector (S1 = 0:00.087).
+  const dist = cumulativeDistanceM(track.lat, track.lon, track.valid)
+  const startM = dist[lap.startIdx]
+  const endM = dist[Math.min(lap.endIdx, dist.length - 1)]
+  const minSpacingM = Math.max(CURVATURE_DEFAULTS.minSpacingFloorM, (endM - startM) / 100)
+  return corners
+    .filter((c) => dist[c.index] - startM >= minSpacingM && endM - dist[c.index] >= minSpacingM)
+    .map((corner) => cornerGateLine(track, corner))
 }
