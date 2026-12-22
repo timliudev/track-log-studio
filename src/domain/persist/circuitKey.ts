@@ -53,6 +53,10 @@ function median(xs: number[]): number {
   return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid]
 }
 
+/** Slack for the tolerance checks: two keys one grid step apart differ by
+ *  slightly more than 0.001 in floating point. */
+const MATCH_EPSILON_DEG = 1e-9
+
 /** Parse a `circuitKey()` string back into its lat/lon (for tolerance checks
  *  against a fresh centroid). Returns null if the string isn't a key this
  *  module produced. */
@@ -96,6 +100,32 @@ export function circuitKeysMatch(a: string, b: string): boolean {
   const cosLat = Math.max(Math.abs(Math.cos(meanLatRad)), MIN_COS_LAT)
   const lonTolerance = CIRCUIT_MATCH_TOLERANCE_DEG / cosLat
   return (
-    Math.abs(pa.lat - pb.lat) <= CIRCUIT_MATCH_TOLERANCE_DEG && Math.abs(pa.lon - pb.lon) <= lonTolerance
+    Math.abs(pa.lat - pb.lat) <= CIRCUIT_MATCH_TOLERANCE_DEG + MATCH_EPSILON_DEG &&
+    Math.abs(pa.lon - pb.lon) <= lonTolerance + MATCH_EPSILON_DEG
   )
+}
+
+/**
+ * Among saved records, the one nearest to `at` whose key `circuitKeysMatch`es
+ * `key`. The fallback for a centroid near a grid edge, which rounds to one
+ * cell on one visit and its neighbour on the next. Null when none match.
+ */
+export function nearestCircuitMatch<T extends { key: string }>(
+  key: string,
+  records: readonly T[],
+  at: { lat: number; lon: number },
+): T | null {
+  const lonScale = Math.cos(at.lat * (Math.PI / 180))
+  let best: T | null = null
+  let bestDistance = Infinity
+  for (const record of records) {
+    const p = parseCircuitKey(record.key)
+    if (!p || !circuitKeysMatch(key, record.key)) continue
+    const distance = Math.hypot(p.lat - at.lat, (p.lon - at.lon) * lonScale)
+    if (distance < bestDistance) {
+      best = record
+      bestDistance = distance
+    }
+  }
+  return best
 }

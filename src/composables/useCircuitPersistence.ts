@@ -3,8 +3,14 @@ import { useActiveSession } from '@/composables/useActiveSession'
 import { useLapStore } from '@/stores/lapStore'
 import { useSectorStore } from '@/stores/sectorStore'
 import { useTrackLibraryStore } from '@/stores/trackLibraryStore'
-import { circuitKey } from '@/domain/persist/circuitKey'
-import { getCircuitSetup, putCircuitSetup, toPlainSetup, type CircuitSetup } from '@/domain/persist/circuitStore'
+import { circuitCentroid, circuitKey, nearestCircuitMatch } from '@/domain/persist/circuitKey'
+import {
+  getCircuitSetup,
+  listCircuitSetups,
+  putCircuitSetup,
+  toPlainSetup,
+  type CircuitSetup,
+} from '@/domain/persist/circuitStore'
 import { resolveMatch, trackDefinitionGeometry, type AppliedGeometry } from '@/domain/tracks/matching'
 import type { TrackDefinitionV1 } from '@/domain/tracks/schema'
 import {
@@ -88,6 +94,9 @@ export function useCircuitPersistence(): {
 
   // The circuit key for the CURRENTLY ACTIVE track, recomputed whenever the
   // track identity changes (file switch). Null when there's no GPS to key by.
+  let trackKey: string | null = null
+  // The key to save under: `trackKey`, or the neighbouring grid cell whose
+  // saved setup was restored for this track.
   let activeKey: string | null = null
   // trackId currently in effect for activeKey (null if none / local-only),
   // mirrored into the next auto-save so flow ① keeps resolving to it.
@@ -105,6 +114,7 @@ export function useCircuitPersistence(): {
   function scheduleSave(): void {
     if (!activeKey || !restoreSettled) return
     const key = activeKey
+    const exactKey = trackKey
     const trackId = activeTrackId
     const previousTimer = saveTimers.get(key)
     if (previousTimer) clearTimeout(previousTimer)
@@ -120,9 +130,16 @@ export function useCircuitPersistence(): {
     })
     const timer = setTimeout(() => {
       saveTimers.delete(key)
-      void putCircuitSetup(setup)
+      void save(setup, exactKey)
     }, SAVE_DEBOUNCE_MS)
     saveTimers.set(key, timer)
+  }
+
+  /** A record under the track's own key wins the next restore, so if one has
+   *  appeared since (an imported track file), the edit belongs there. */
+  async function save(setup: CircuitSetup, exactKey: string | null): Promise<void> {
+    const useExact = exactKey && exactKey !== setup.key && (await getCircuitSetup(exactKey))
+    await putCircuitSetup(useExact ? { ...setup, key: exactKey } : setup)
   }
 
   function applyGeometry(geometry: AppliedGeometry | null): void {
@@ -140,13 +157,15 @@ export function useCircuitPersistence(): {
     for (const col of columns) lapStore.addColumn(col.metric)
   }
 
-  async function restoreFor(key: string): Promise<void> {
+  async function restoreFor(key: string, at: { lat: number; lon: number }): Promise<void> {
     ambiguousMatches.value = null
     appliedSharedTrack.value = null
-    const saved = await getCircuitSetup(key)
+    const saved =
+      (await getCircuitSetup(key)) ?? nearestCircuitMatch(key, await listCircuitSetups(), at)
     // The active track may have changed again while this await was in
     // flight; only apply the restore if it's still for the current circuit.
-    if (activeKey !== key) return
+    if (trackKey !== key) return
+    if (saved && saved.key !== key) activeKey = saved.key
 
     const match = resolveMatch(key, saved, trackLibrary.tracks)
     const origin = circuitGeometryOriginForRestore(match.kind, saved !== null)
@@ -220,9 +239,10 @@ export function useCircuitPersistence(): {
       if (next === prev) return
       restoreSettled = false
       circuitGeometryOrigin.value = 'pending'
-      activeKey = next ? circuitKey(next) : null
-      if (activeKey) {
-        void restoreFor(activeKey)
+      trackKey = next ? circuitKey(next) : null
+      activeKey = trackKey
+      if (next && trackKey) {
+        void restoreFor(trackKey, circuitCentroid(next)!)
       } else {
         // No GPS to key by — nothing to restore; allow saves to no-op (guarded
         // by `activeKey` being null in scheduleSave, so this is just clarity).

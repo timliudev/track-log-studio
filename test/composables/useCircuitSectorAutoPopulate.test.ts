@@ -23,6 +23,7 @@ vi.mock('@/domain/persist/circuitStore', async (importOriginal) => {
   return {
     ...actual,
     getCircuitSetup: persistenceMocks.getCircuitSetup,
+    listCircuitSetups: async () => [],
     putCircuitSetup: persistenceMocks.putCircuitSetup,
   }
 })
