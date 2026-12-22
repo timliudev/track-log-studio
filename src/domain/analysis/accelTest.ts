@@ -209,6 +209,69 @@ export interface FastestDistanceFromLaunchOptions {
   entrySpeedKmh: number
 }
 
+/** At or below this speed (km/h) the vehicle counts as standing still. */
+const STANDSTILL_KMH = 1
+/** An attempt that has not exceeded {@link STANDSTILL_KMH} after this long was
+ *  triggered by speed noise, not by a launch. */
+const NOISE_START_MS = 2000
+/** A fall to (or a jump from) zero is a signal dropout rather than a real stop
+ *  when the speed on the moving side is above this and the change is faster
+ *  than {@link DROPOUT_KMH_PER_S} (about 1.7 g). */
+const DROPOUT_MIN_KMH = 10
+const DROPOUT_KMH_PER_S = 60
+
+function isImplausibleStep(timeMs: ArrayLike<number>, speedKmh: ArrayLike<number>, i0: number, i1: number): boolean {
+  const moving = Math.max(speedKmh[i0], speedKmh[i1])
+  const seconds = (timeMs[i1] - timeMs[i0]) / 1000
+  return moving > DROPOUT_MIN_KMH && Math.abs(speedKmh[i1] - speedKmh[i0]) > DROPOUT_KMH_PER_S * seconds
+}
+
+/**
+ * The first sample in (startI, end) at which a launch attempt comes back to a
+ * standstill — a blip or a creep followed by a stop, whose clock must not run
+ * on into the next launch — or -1 when the attempt holds. Speed dropouts to
+ * zero (see {@link isImplausibleStep}) are not stops.
+ */
+function findAbandonIdx(
+  timeMs: ArrayLike<number>,
+  speedKmh: ArrayLike<number>,
+  startI: number,
+  end: number,
+  entrySpeedKmh: number,
+): number {
+  let lastMoving = -1
+  for (let j = startI + 1; j < end; j++) {
+    const v = speedKmh[j]
+    if (!Number.isFinite(v)) continue
+    if (v > STANDSTILL_KMH) {
+      lastMoving = j
+      continue
+    }
+    if (lastMoving < 0) {
+      // Never got going. The first samples of a genuine launch may well read
+      // under 1 km/h, so only a fall back to the entry speed, or a long wait,
+      // ends the attempt here.
+      if (v <= entrySpeedKmh || timeMs[j] - timeMs[startI] > NOISE_START_MS) return j
+      continue
+    }
+    if (isImplausibleStep(timeMs, speedKmh, lastMoving, j)) {
+      lastMoving = -1
+    } else {
+      // Look at how the speed comes back before calling this a stop.
+      let last = j
+      let next = j + 1
+      while (next < speedKmh.length && !(speedKmh[next] > STANDSTILL_KMH)) {
+        if (Number.isFinite(speedKmh[next])) last = next
+        next++
+      }
+      if (next >= speedKmh.length || !isImplausibleStep(timeMs, speedKmh, last, next)) return j
+    }
+    // Dropout: resume at the sample where the signal returns.
+    while (j + 1 < end && !(speedKmh[j + 1] > STANDSTILL_KMH)) j++
+  }
+  return -1
+}
+
 /**
  * Times "from a launch at `entrySpeedKmh`, how long to cover `distanceM`",
  * for EVERY launch found in the session — mirroring what the user actually
@@ -248,6 +311,10 @@ export interface FastestDistanceFromLaunchOptions {
  * the distance), a fresh dip back to/below `entrySpeedKmh` is required before
  * another launch can start — so a noisy plateau right at the threshold
  * doesn't spawn many overlapping "launches" from the same run.
+ *
+ * An attempt that comes back to a standstill before covering `distanceM` is
+ * abandoned and the scan restarts from that stop (see {@link findAbandonIdx}),
+ * so a creep or a noise blip cannot absorb the real launch that follows.
  *
  * Returns `[]` when: fewer than 2 samples, `distanceM <= 0`, `entrySpeedKmh`
  * isn't finite, no sample ever crosses UP through `entrySpeedKmh` (no launch
@@ -291,7 +358,12 @@ export function fastestDistanceFromLaunch(
     let startTimeMs: number
     let startDistM: number
     let startSpeedKmh: number
-    if (startI + 1 < n && Number.isFinite(speedKmh[startI + 1]) && (speedKmh[startI + 1] as number) > entrySpeedKmh) {
+    if (
+      startI + 1 < n &&
+      (speedKmh[startI] as number) <= entrySpeedKmh &&
+      Number.isFinite(speedKmh[startI + 1]) &&
+      (speedKmh[startI + 1] as number) > entrySpeedKmh
+    ) {
       const f = crossingFrac(speedKmh, startI + 1, entrySpeedKmh)
       startTimeMs = lerp(timeMs, startI + 1, f)
       startDistM = lerp(cumDistM, startI + 1, f)
@@ -316,6 +388,13 @@ export function fastestDistanceFromLaunch(
     if (end < startI + 1) end = startI + 1
     while (end < n - 1 && cumDistM[end] < targetDist) end++
     if (cumDistM[end] < targetDist) break // remaining track too short — later launches fare no better
+
+    const stopIdx = findAbandonIdx(timeMs, speedKmh, startI, end, entrySpeedKmh)
+    if (stopIdx >= 0) {
+      lastLowIdx = stopIdx
+      i = stopIdx
+      continue
+    }
 
     const d0 = cumDistM[end - 1]
     const d1 = cumDistM[end]
