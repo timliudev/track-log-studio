@@ -230,6 +230,7 @@ async function switchRcnxSession(fileId: number, sessionIndex: number): Promise<
       lapStore.clearSelection()
       lapStore.clearExcluded()
       lapStore.clearPrimaryOffsets()
+      analyzer.resetViewWindow()
     } else {
       // Comparison recording: its cross-session selection/manual-exclusion
       // state is keyed by fileId (unlike the primary's), so only ITS entry
