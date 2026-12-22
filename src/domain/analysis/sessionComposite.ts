@@ -72,28 +72,15 @@
  * to carry forward), so a LATER segment's laps still continue counting up from
  * wherever the last segment that HAD lap data left off.
  *
- * One harmless side effect of this scheme, by construction rather than by
- * accident: `detectLapsByChannel` pairs every two CONSECUTIVE boundaries into
- * a lap, with no concept of "segment" at all. Segment i's own final boundary
- * (its trailing out-lap bump — see parseRcnx.ts's buildLapNumberChannel doc,
- * which exists ONLY to close that segment's own last lap when parsed in
- * isolation) ends up paired with segment i+1's own FIRST boundary (its first
- * real lap start) into one extra "connector" interval spanning the entire
- * gap between the two segments — e.g. for 2 real laps in segment A (3
- * boundaries) + 1 real lap in segment B (2 boundaries) = 5 boundaries total,
- * `detectLapsByChannel` returns 4 laps: A's 2 real laps, a connector, then B's
- * 1 real lap. This is NOT a lost lap (every real per-segment lap is present,
- * with its own correct duration, exactly the guarantee this module makes) —
- * it is an extra, trivially-identifiable entry (its index range straddles a
- * `segmentRowCounts` boundary and its duration is implausibly large, being the
- * real wall-clock gap between segments) that a caller wanting to hide it can
- * filter using `segmentRowCounts`. There is no way to suppress it by
- * rewriting the channel data instead: reverting segment i's tail bump so its
- * value stays flat into segment i+1 would eliminate that boundary entirely,
- * but that boundary is ALSO segment i's own last real lap's closing edge —
- * removing it would merge segment i's last lap together with the connector
- * AND segment i+1's first lap into one wrong span, actually losing a lap
- * rather than merely growing an extra harmless one.
+ * One side effect of this scheme, by construction rather than by accident:
+ * boundary pairing has no concept of "segment", so segment i's own final
+ * boundary (its trailing out-lap bump — see parseRcnx.ts's
+ * buildLapNumberChannel doc) pairs with segment i+1's first boundary into one
+ * "connector" interval spanning the whole gap between the two recordings. The
+ * channel data cannot be rewritten to avoid it: that boundary is ALSO segment
+ * i's last real lap's closing edge. So this module reports where the seams are
+ * (`seamRows`), the composite record carries them on `LogMeta.seamRows`, and
+ * the detectors in laps.ts drop every interval that spans one.
  */
 import type { Channel } from '@/domain/model/types'
 
@@ -122,6 +109,9 @@ export interface CompositeSessionResult {
   channels: Channel[]
   /** Per-segment row count, in input order — for diagnostics/tests. */
   segmentRowCounts: number[]
+  /** First row of every segment after the first — store as
+   *  `LogMeta.seamRows` on the composite record. */
+  seamRows: number[]
   /** Per-segment ms ADDED to that segment's own Time values to place it on
    *  the composite timeline (see module doc), in input order. */
   segmentOffsetsMs: number[]
@@ -153,6 +143,11 @@ export function buildCompositeSession(
 
   const segmentRowCounts = segTimeData.map((d) => d.length)
   const totalRows = segmentRowCounts.reduce((a, b) => a + b, 0)
+  const seamRows: number[] = []
+  for (let i = 0, row = 0; i < segmentRowCounts.length - 1; i++) {
+    row += segmentRowCounts[i]
+    seamRows.push(row)
+  }
 
   // --- per-segment offset (ms to add to that segment's OWN Time values) ---
   const segmentOffsetsMs: number[] = []
@@ -262,5 +257,5 @@ export function buildCompositeSession(
     outChannels.push({ name, rawName, description, unit, data })
   }
 
-  return { channels: outChannels, segmentRowCounts, segmentOffsetsMs }
+  return { channels: outChannels, segmentRowCounts, seamRows, segmentOffsetsMs }
 }

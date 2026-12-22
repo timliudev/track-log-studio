@@ -328,6 +328,7 @@ async function combineCompositeSessions(): Promise<void> {
       formatId: base.meta.formatId,
       createdDate: base.meta.createdDate,
       headerInfo,
+      seamRows: result.seamRows,
     })
 
     const sourceFile = fileStore.files.find((x) => x.id === pending.fileId)

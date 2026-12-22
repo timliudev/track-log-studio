@@ -2,7 +2,13 @@ import { computed, watch, type ComputedRef } from 'vue'
 import { useActiveSession } from '@/composables/useActiveSession'
 import { useLapStore } from '@/stores/lapStore'
 import { timeSeconds } from '@/domain/analysis/timeAxis'
-import { detectLapsByChannel, detectLapsByLine, inferLapLineFromChannel, type LapLine } from '@/domain/analysis/laps'
+import {
+  detectLapsByChannel,
+  detectLapsByLine,
+  inferLapLineFromChannel,
+  recordingSpans,
+  type LapLine,
+} from '@/domain/analysis/laps'
 import { suggestLapTimeBand, suggestLapDistanceBand } from '@/domain/analysis/lapValidity'
 import { resolveSpeedChannel } from '@/domain/analysis/cornerSpeed'
 import { haversineM, toRadians } from '@/domain/export/rc3Nmea/geo'
@@ -141,9 +147,9 @@ export function useLaps(): {
     }
     // With no line, keep the table useful as a whole-recording summary. This
     // synthetic single span uses the same metric/selection pipeline as a lap.
-    const count = session.value?.rowCount ?? 0
-    if (!timeMs.value || count === 0) return []
-    return [{ index: 0, startIdx: 0, endIdx: count - 1, lapTimeMs: timeMs.value[count - 1] - timeMs.value[0] }]
+    return session.value && timeMs.value
+      ? recordingSpans(timeMs.value, session.value.meta.seamRows)
+      : []
   })
 
   // Keep the store's copy of the detected laps in sync so it can derive the

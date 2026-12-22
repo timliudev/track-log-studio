@@ -3,6 +3,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useSessionComparison } from '@/composables/useSessionComparison'
 import { useAnalyzerStore } from '@/stores/analyzerStore'
 import { useFileStore } from '@/stores/fileStore'
+import { useLapStore } from '@/stores/lapStore'
+import { circuitLine, circuitSegment, composite, HOUR_MS, LAP_MS } from '../fixtures/compositeCircuit'
 import { categoricalColor } from '@/domain/analysis/colorPalette'
 import { LogSession } from '@/domain/model/LogSession'
 import type { Channel } from '@/domain/model/types'
@@ -96,5 +98,29 @@ describe('useSessionComparison', () => {
     expect(comparisonSessions.value).toEqual([])
     files.removeFile(bId)
     expect(comparisonSessions.value).toEqual([])
+  })
+})
+
+describe('useSessionComparison with a composite record (F4)', () => {
+  it('lists the same laps for a composite as the detectors do — no connector across the gap', () => {
+    const files = useFileStore()
+    const analyzer = useAnalyzerStore()
+    const lapStore = useLapStore()
+    const primaryId = files.addMergedSession('primary.loga', session())
+    const otherId = files.addMergedSession('day.rcnx', composite([
+      circuitSegment({ fromTurns: -0.25, toTurns: 2.25, startMs: 0 }),
+      circuitSegment({ fromTurns: -0.25, toTurns: 1.25, startMs: HOUR_MS }),
+    ]))
+    analyzer.activeFileId = primaryId
+    analyzer.toggleSessionComparison(otherId)
+    lapStore.setLine(circuitLine)
+
+    const { comparisonSessions } = useSessionComparison()
+    for (const source of ['line', 'ecu'] as const) {
+      lapStore.setSource(source)
+      const laps = comparisonSessions.value[0].laps
+      expect(laps.map((l) => l.index)).toEqual([0, 1, 2])
+      for (const lap of laps) expect(Math.abs(lap.lapTimeMs - LAP_MS)).toBeLessThan(500)
+    }
   })
 })

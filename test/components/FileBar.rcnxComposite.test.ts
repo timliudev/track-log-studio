@@ -106,6 +106,10 @@ describe('FileBar .rcnx composite segments (F4 phase 2)', () => {
     expect(composite).toBeDefined()
     const compositeSession = fileStore.getSession(composite!.id)!
     expect(compositeSession.rowCount).toBe(5) // 3 rows from session 0 + 2 from session 1
+    // The record remembers where session 1 starts, so no lap is timed across it.
+    expect(compositeSession.meta.seamRows).toEqual([3])
+    // The record remembers where session 1 starts, so no lap is timed across it.
+    expect(compositeSession.meta.seamRows).toEqual([3])
     expect([...compositeSession.get('Time')!.data]).toEqual([0, 1000, 2000, 100_000, 101_000])
     // Lap counter kept monotonic across the seam (session 1's own [0,1] offset by session 0's max=2).
     expect([...compositeSession.get('IR_LapNumber')!.data]).toEqual([0, 1, 2, 2, 3])
