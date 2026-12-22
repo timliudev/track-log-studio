@@ -77,6 +77,21 @@ function sampleAt(timeMs: ArrayLike<number>, data: ArrayLike<number>, t: number)
   return v0 + frac * (v1 - v0)
 }
 
+/**
+ * A compass heading in degrees made continuous (359, 1 becomes 359, 361), so
+ * that linear interpolation follows the shorter arc. NaN rows stay NaN.
+ */
+function unwrapDegrees(data: ArrayLike<number>): Float64Array {
+  const out = Float64Array.from(data)
+  let previous = NaN
+  for (let i = 0; i < out.length; i++) {
+    if (!Number.isFinite(out[i])) continue
+    if (Number.isFinite(previous)) out[i] -= 360 * Math.round((out[i] - previous) / 360)
+    previous = out[i]
+  }
+  return out
+}
+
 /** Longest source-sample spacing that position may be interpolated across. */
 function maxPositionSpanMs(timeMs: ArrayLike<number>): number {
   const diffs: number[] = []
@@ -207,10 +222,19 @@ export function mergeSessions(base: ChannelSource, gps: ChannelSource, opts: Mer
     const source = gps.get(name)
     if (!source) continue
 
+    const isHeading = name === 'GPS_Course'
+    const sourceData = isHeading ? unwrapDegrees(source.data) : source.data
     const out = newChannelData(name, n)
     for (let i = 0; i < n; i++) {
       const gpsInstant = baseTimeData[i] - offsetMs
-      out[i] = sampleAt(gpsTimeData, source.data, gpsInstant)
+      const value = sampleAt(gpsTimeData, sourceData, gpsInstant)
+      if (!isHeading) {
+        out[i] = value
+        continue
+      }
+      out[i] = ((value % 360) + 360) % 360
+      // Just under 360 rounds up to it in float32.
+      if (out[i] >= 360) out[i] = 0
     }
 
     put({

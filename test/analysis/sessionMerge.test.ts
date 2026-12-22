@@ -260,3 +260,22 @@ describe('mergeSessions position precision', () => {
     expect([...merged.find((c) => c.name === 'GPS_Lon')!.data]).toEqual(lon)
   })
 })
+
+describe('mergeSessions GPS_Course wrap-around', () => {
+  const courseAt = (from: number, to: number, times: number[]): number[] => {
+    const gps = makeGps([0, 1000], [10, 11], [120, 121], [1, 1], [from, to])
+    const merged = mergeSessions(makeBase(times, times), gps, { offsetMs: 0 })!
+    return [...merged.find((c) => c.name === 'GPS_Course')!.data]
+  }
+
+  it('interpolates along the shorter arc across north, in both directions', () => {
+    expect(courseAt(359, 1, [0, 250, 500, 750, 1000])).toEqual([359, 359.5, 0, 0.5, 1])
+    expect(courseAt(1, 359, [250, 500, 750])).toEqual([0.5, 0, 359.5])
+  })
+
+  it('stays in [0, 360) after float32 rounding', () => {
+    const [course] = courseAt(359, 1, [499.999])
+    expect(course).toBeGreaterThanOrEqual(0)
+    expect(course).toBeLessThan(360)
+  })
+})
