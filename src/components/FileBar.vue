@@ -1047,15 +1047,21 @@ function onDialogLeave(el: Element, done: () => void): void {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  flex: 1;
+  /* A basis (not 0) so a narrow bar moves the chips to their own row. */
+  flex: 1 1 260px;
+  min-width: 0;
 }
 .pill {
   display: inline-flex;
+  /* A multi-session record carries more controls than a phone is wide. */
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 4px;
   padding: 3px 8px;
   border: 1px solid var(--color-border);
-  border-radius: 999px;
+  /* Not 999px: a wrapped chip would curve into its own contents. */
+  border-radius: 18px;
   font-size: var(--text-md);
   background: var(--color-bg);
 }
