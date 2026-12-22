@@ -87,7 +87,7 @@ export function outOfBandDistanceLapIndices(
   band: LapDistanceBand | null,
 ): number[] {
   if (isEmptyBand(band, 'minM', 'maxM') || band == null || !track) return []
-  const cum = cumulativeDistanceM(track.lat, track.lon, track.valid)
+  const cum = cumulativeDistanceM(track.lat, track.lon, track.valid, track.seamRows)
   const out: number[] = []
   for (const lap of laps) {
     if (isOutOfBand(lapDistanceM(lap, cum), band.minM, band.maxM)) out.push(lap.index)
@@ -119,7 +119,7 @@ function plausibleLaps(
   track: GpsTrack,
   laps: readonly Lap[],
 ): { laps: readonly Lap[]; medianDistM: number } {
-  const cum = cumulativeDistanceM(track.lat, track.lon, track.valid)
+  const cum = cumulativeDistanceM(track.lat, track.lon, track.valid, track.seamRows)
   const distances = laps.map((l) => lapDistanceM(l, cum))
   const sortedDist = [...distances].sort((a, b) => a - b)
   const medianDist = median(sortedDist)

@@ -54,7 +54,7 @@ function axisValues(session: LogSession, axis: 'time' | 'distance', knownTrack?:
   if (axis === 'time') return timeSeconds(session)
   const track = knownTrack ?? extractGpsTrack(session)
   return hasGps(track)
-    ? cumulativeDistanceM(track.lat, track.lon, track.valid)
+    ? cumulativeDistanceM(track.lat, track.lon, track.valid, track.seamRows)
     : null
 }
 

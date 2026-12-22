@@ -11,6 +11,7 @@ import {
   type LapLine,
 } from '@/domain/analysis/laps'
 import { extractGpsTrack } from '@/domain/analysis/gpsTrack'
+import { cumulativeDistanceM } from '@/domain/analysis/distance'
 import { LogSession } from '@/domain/model/LogSession'
 import type { Lap } from '@/domain/model/Lap'
 import { circuitLine, circuitSegment, composite, HOUR_MS, LAP_MS } from '../fixtures/compositeCircuit'
@@ -124,5 +125,18 @@ describe('composite seams in lap detection', () => {
       { index: 1, startIdx: 3, endIdx: 4, lapTimeMs: 3000 },
     ])
     expect(recordingSpans(new Float64Array(0))).toEqual([])
+  })
+})
+
+describe('cumulative distance across composite seams', () => {
+  it('does not add the jump between two segments', () => {
+    const lat = Float64Array.from([0, 0, 0, 0])
+    const lon = Float64Array.from([0, 0.001, 5, 5.001])
+    const valid = new Uint8Array(4).fill(1)
+    const dist = cumulativeDistanceM(lat, lon, valid, [2])
+    const step = dist[1]
+    expect(step).toBeGreaterThan(0)
+    expect(dist[2]).toBe(step)
+    expect(dist[3]).toBeCloseTo(2 * step, 6)
   })
 })

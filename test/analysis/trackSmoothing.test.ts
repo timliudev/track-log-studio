@@ -234,3 +234,26 @@ describe('smoothTrackRange — subdivision cap on a long run', () => {
     expect(result.x.length).toBe(spans * 7 + 1)
   })
 })
+
+describe('smoothTrackRange — composite seams', () => {
+  const px = Float64Array.from([0, 1, 2, 50, 51, 52])
+  const py = Float64Array.from([0, 1, 0, 50, 51, 50])
+
+  it('breaks the path at a seam row when faithful', () => {
+    const result = smoothTrackRange(px, py, 0, 5, 0, [3])
+    expect(Array.from(result.x)).toEqual([0, 1, 2, NaN, 50, 51, 52])
+    expect(Array.from(result.y)).toEqual([0, 1, 0, NaN, 50, 51, 50])
+  })
+
+  it('splines each side on its own', () => {
+    const result = smoothTrackRange(px, py, 0, 5, 1, [3])
+    const left = smoothTrackRange(px, py, 0, 2, 1)
+    const right = smoothTrackRange(px, py, 3, 5, 1)
+    expect(Array.from(result.x)).toEqual([...left.x, NaN, ...right.x])
+  })
+
+  it('ignores a seam at or outside the start of the range', () => {
+    const result = smoothTrackRange(px, py, 3, 5, 0, [3])
+    expect(result.x.buffer).toBe(px.buffer)
+  })
+})

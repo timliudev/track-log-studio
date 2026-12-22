@@ -245,7 +245,7 @@ export function curvatureSignal(
   const lonList = idxs.map((i) => track.lon[i])
   const headings = computeSmoothedCourses(latList, lonList)
 
-  const fullDist = cumulativeDistanceM(track.lat, track.lon, track.valid)
+  const fullDist = cumulativeDistanceM(track.lat, track.lon, track.valid, track.seamRows)
   const dist = idxs.map((i) => fullDist[i])
 
   // Turn-rate between consecutive fixes, assigned to the earlier of the pair.
@@ -284,7 +284,7 @@ export function leanAngleSignal(
   const idxs = validIndicesInRange(track, startIdx, endIdx)
   if (idxs.length === 0) return null
 
-  const fullDist = cumulativeDistanceM(track.lat, track.lon, track.valid)
+  const fullDist = cumulativeDistanceM(track.lat, track.lon, track.valid, track.seamRows)
   const value = new Float64Array(idxs.length)
   const distanceM = new Float64Array(idxs.length)
   for (let k = 0; k < idxs.length; k++) {
@@ -551,7 +551,7 @@ export function detectCornersByCurvature(
   const lonList = idxs.map((i) => track.lon[i])
   const headings = computeSmoothedCourses(latList, lonList)
 
-  const fullDist = cumulativeDistanceM(track.lat, track.lon, track.valid)
+  const fullDist = cumulativeDistanceM(track.lat, track.lon, track.valid, track.seamRows)
   const dist = Float64Array.from(idxs.map((i) => fullDist[i]))
   const lapLenM = dist[m - 1] - dist[0]
   if (!(lapLenM > 0)) return []
@@ -694,7 +694,7 @@ export function pickReferenceLap(
   const included = laps.filter((l) => !skip.has(l.index))
   if (included.length === 0) return undefined
 
-  const fullDist = cumulativeDistanceM(track.lat, track.lon, track.valid)
+  const fullDist = cumulativeDistanceM(track.lat, track.lon, track.valid, track.seamRows)
   const distanceOf = (l: Lap): number => {
     const n = fullDist.length
     if (n === 0) return 0

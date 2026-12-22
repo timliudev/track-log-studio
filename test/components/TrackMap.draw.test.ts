@@ -337,3 +337,25 @@ describe('TrackMap draw() refactor protection (M3 baseline)', () => {
     expect(strokeStyles).toContain('rgb(1,2,3)')
   })
 })
+
+describe('TrackMap composite seams', () => {
+  const pixel = (track: GpsTrack, i: number) => {
+    const p = fitProjection(track, 400, 300, 16)!.toPixel(track.lat[i], track.lon[i])
+    return [Math.round(p.x * 1000) / 1000, Math.round(p.y * 1000) / 1000]
+  }
+
+  it.each([
+    { name: 'plain line', props: {} },
+    { name: 'heatmap', props: { colorValues: Float64Array.from([1, 2, 3, 4, 5, 6]) } },
+    { name: 'focus range', props: { focusRange: { startIdx: 0, endIdx: 5 } } },
+  ])('$name never draws a connector into a later segment', async ({ props }) => {
+    const track: GpsTrack = { ...makeTrack(6), seamRows: [3] }
+    const calls = await drawWith({ track, ...props })
+    const firstOfSecond = pixel(track, 3)
+    const joined = calls.filter(
+      (c) => c.method === 'lineTo' && c.args[0] === firstOfSecond[0] && c.args[1] === firstOfSecond[1],
+    )
+    expect(joined).toEqual([])
+    expect(calls.some((c) => c.method === 'lineTo')).toBe(true)
+  })
+})

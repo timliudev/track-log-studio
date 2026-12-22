@@ -53,7 +53,7 @@ const aggLabel = (agg: Aggregation): string => sharedAggLabel(t, agg)
 // Cumulative distance computed once for the active track and reused per lap row.
 const cumDistM = computed<Float64Array | null>(() =>
   props.track
-    ? cumulativeDistanceM(props.track.lat, props.track.lon, props.track.valid)
+    ? cumulativeDistanceM(props.track.lat, props.track.lon, props.track.valid, props.track.seamRows)
     : null,
 )
 
