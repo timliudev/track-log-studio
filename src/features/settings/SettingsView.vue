@@ -11,6 +11,8 @@ import { thirdPartyLicenses } from '@/data/licenses'
 import { loadLayout, saveLayout } from '@/domain/layout/dashboardLayout'
 import { loadPanelState, savePanelState } from '@/domain/layout/panelState'
 import { loadLayoutLocked, saveLayoutLocked } from '@/domain/layout/layoutLock'
+import { loadCharts, saveCharts } from '@/domain/layout/chartConfigs'
+import { loadCardVisibilityPrefs, saveCardVisibilityPrefs } from '@/domain/layout/cardVisibility'
 import {
   loadCurrentValuesFieldPrefs,
   saveCurrentValuesFieldPrefs,
@@ -168,6 +170,8 @@ function exportSettings(): void {
           panelState: loadPanelState(),
           layoutLocked: loadLayoutLocked(),
           currentValuesFieldPrefs: loadCurrentValuesFieldPrefs(),
+          charts: loadCharts(),
+          cardVisibility: loadCardVisibilityPrefs(),
         }
       : undefined,
   })
@@ -217,6 +221,8 @@ async function onImportFileChange(event: Event): Promise<void> {
     savePanelState(bundle.layout.panelState)
     saveLayoutLocked(bundle.layout.layoutLocked)
     saveCurrentValuesFieldPrefs(bundle.layout.currentValuesFieldPrefs)
+    if (bundle.layout.charts) saveCharts(bundle.layout.charts)
+    if (bundle.layout.cardVisibility) saveCardVisibilityPrefs(bundle.layout.cardVisibility)
     // The dashboard grid (AnalyzerView) only reads its layout/panel state
     // once at mount, so a reload is needed for an imported layout to take
     // effect immediately — appearance/drivetrain above already applied live
