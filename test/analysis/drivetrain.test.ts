@@ -543,6 +543,39 @@ describe('estimateClutchEngagementRpm', () => {
   })
 })
 
+describe('estimateClutchEngagementRpm — launch after a long wait', () => {
+  it('uses the last standstill sample before the rise, not the first of the log', () => {
+    const rpm = [1600, 1600, 1600, 2500, 3800, 3900, 4200, 4500, 4800, 5000, 5200]
+    const speed = [0, 0, 0, 0, 0, 4, 8, 12, 16, 20, 24]
+    expect(estimateClutchEngagementRpm(rpm, speed)).toBe(3800)
+  })
+
+  it('keeps that sample while speed climbs gently towards the rising threshold', () => {
+    const rpm = [1600, 3000, 3300, 3500, 3600, 3700, 3800, 3900, 4000]
+    const speed = [0, 1, 2, 2.5, 3, 5, 7, 9, 11]
+    expect(estimateClutchEngagementRpm(rpm, speed)).toBe(3000)
+  })
+
+  it('skips a standstill sample with no usable RPM', () => {
+    const rpm = [1600, 3800, NaN, 0, 4200, 4500, 4800, 5000, 5200]
+    const speed = [0, 0, 0, 0.5, 4, 8, 12, 16, 20]
+    expect(estimateClutchEngagementRpm(rpm, speed)).toBe(3800)
+  })
+
+  it('reads each sample a bounded number of times when the bike never moves', () => {
+    const n = 2000
+    let reads = 0
+    const speed = new Proxy(new Array<number>(n).fill(0), {
+      get(target, prop, receiver) {
+        if (typeof prop === 'string' && prop !== 'length') reads++
+        return Reflect.get(target, prop, receiver) as unknown
+      },
+    })
+    expect(estimateClutchEngagementRpm(new Array<number>(n).fill(1600), speed)).toBeNaN()
+    expect(reads).toBeLessThanOrEqual(2 * n)
+  })
+})
+
 describe('estimateCircumferenceFromLog', () => {
   /** Build a synthetic multi-gear log at a known TRUE circumference: for each
    *  gear's total reduction, sweep engine RPM 5000..9000 and derive the
