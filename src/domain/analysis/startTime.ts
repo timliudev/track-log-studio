@@ -11,6 +11,8 @@ export interface StartAnchor {
   source: StartSource
 }
 
+const DAY_MS = 86_400_000
+
 /** A genuine 00:00:00.000 is followed by a clock that runs on from it within
  *  this long; an all-zero run that does not is the pre-fix placeholder. */
 const MAX_MIDNIGHT_HOLD_MS = 2000
@@ -62,8 +64,10 @@ export function resolveClockTimezoneOffset(
  *
  * Preference order:
  *  1. GPS UTC fix — when GPS_UTC_hh and a created date are both present, the first
- *     finite UTC fix (leading all-zero placeholders skipped) gives a real
- *     instant; its date comes from the header's created date. The fix is then back-dated by its own elapsed offset so the anchor lines
+ *     finite UTC fix (leading all-zero placeholders skipped) gives a time of
+ *     day; its UTC date is whichever puts the instant nearest to the header's
+ *     created date (which is a local date, so may be a day off the UTC one).
+ *     The fix is then back-dated by its own elapsed offset so the anchor lines
  *     up with elapsed=0.
  *  2. Created date — retain the instant represented by the parsed local Date.
  *     The chart's local/override timezone setting chooses how that instant is
@@ -97,11 +101,14 @@ export function sessionStartAnchor(session: LogSession): StartAnchor | null {
         time ? time[to] - time[from] : (to - from) * stepMs,
       )
       if (i >= 0) {
-        const fixUtcMs =
-          Date.UTC(created.getFullYear(), created.getMonth(), created.getDate()) + clockAt(i)
-        // The time channel is elapsed-from-start; the fix is at sample i, so
-        // subtract its elapsed offset to anchor the instant at elapsed=0.
+        // The time channel is elapsed-from-start; the fix is at sample i.
         const elapsedMs = time ? time[i] - time[0] : 0
+        const expectedFixMs =
+          createdDateToStartMs(created, session.meta.createdDateIsEnd === true, sessionDurationMs(session)) +
+          elapsedMs
+        const day = Math.round((expectedFixMs - clockAt(i)) / DAY_MS)
+        const fixUtcMs = day * DAY_MS + clockAt(i)
+        // Subtract the elapsed offset to anchor the instant at elapsed=0.
         return { startUtcMs: fixUtcMs - elapsedMs, source: 'gpsUtc' }
       }
     }

@@ -28,7 +28,7 @@ describe('sessionStartAnchor', () => {
   })
 
   it('uses the first finite GPS UTC fix, anchored to elapsed=0 via the Time channel', () => {
-    const created = new Date(2024, 4, 17, 0, 0, 0, 0)
+    const created = new Date(Date.UTC(2024, 4, 17, 12))
     // First fix at sample 1 (sample 0 is NaN), Time channel elapsed in ms.
     const session = new LogSession(
       [
@@ -154,5 +154,40 @@ describe('sessionStartAnchor — placeholder UTC before the first fix', () => {
       new Date(Date.UTC(2026, 0, 2, 0, 30)),
     )
     expect(anchor.startUtcMs).toBe(Date.UTC(2026, 0, 2, 0, 0, 0, 500) - 60_000)
+  })
+})
+
+describe('sessionStartAnchor — UTC date of the GPS clock', () => {
+  // Every date below is built with Date.UTC, so these hold in any host zone.
+  function startOf(createdUtcMs: number, hh: number, mm: number, extra: Partial<LogMeta> = {}, elapsedMs = 0) {
+    const session = new LogSession(
+      [
+        ch('Time', [0, elapsedMs]),
+        ch('GPS_UTC_hh', [hh, NaN]),
+        ch('GPS_UTC_mm', [mm, NaN]),
+        ch('GPS_UTC_ss', [0, NaN]),
+      ],
+      { ...meta(new Date(createdUtcMs)), ...extra },
+    )
+    return new Date(sessionStartAnchor(session)!.startUtcMs).toISOString()
+  }
+
+  it('takes the previous UTC day for an early-morning ride east of Greenwich', () => {
+    // 07:40 on 15 Mar in UTC+8 is 23:40 on 14 Mar UTC.
+    expect(startOf(Date.UTC(2026, 2, 14, 23, 40), 23, 30)).toBe('2026-03-14T23:30:00.000Z')
+  })
+
+  it('takes the previous UTC day when the file is created just after UTC midnight', () => {
+    expect(startOf(Date.UTC(2026, 2, 15, 0, 10), 23, 59)).toBe('2026-03-14T23:59:00.000Z')
+  })
+
+  it('takes the next UTC day when the fix lands just after UTC midnight', () => {
+    expect(startOf(Date.UTC(2026, 2, 14, 23, 50), 0, 1)).toBe('2026-03-15T00:01:00.000Z')
+  })
+
+  it('judges a readback created date against the start it implies', () => {
+    // 14 h recording read back at its end: the start, not the readback, is matched.
+    const extra = { createdDateIsEnd: true }
+    expect(startOf(Date.UTC(2026, 2, 15, 10), 20, 0, extra, 14 * 3_600_000)).toBe('2026-03-14T20:00:00.000Z')
   })
 })
