@@ -100,3 +100,42 @@ describe('timeSeconds', () => {
     expect(t[1]).toBeCloseTo(0.0625, 4) // 62.5 ms sample interval
   })
 })
+
+describe('lttb with non-finite samples', () => {
+  const n = 20_000
+  const x = Float64Array.from({ length: n }, (_, i) => i)
+  const spiky = () => {
+    const y = new Float64Array(n)
+    y[10_005] = 100
+    return y
+  }
+
+  it('keeps a peak when NaNs are scattered through the neighbouring buckets', () => {
+    const y = spiky()
+    for (let i = 0; i < n; i += 15) if (i !== 10_005) y[i] = NaN
+    const out = lttb(x, y, 1000)
+    expect(out.y).toContain(100)
+    // Isolated missing samples do not punch holes into the line.
+    expect(out.y.slice(1, -1).every(Number.isFinite)).toBe(true)
+  })
+
+  it('keeps a peak after a series that starts with no data', () => {
+    const y = spiky()
+    y.fill(NaN, 0, 5000)
+    expect(lttb(x, y, 1000).y).toContain(100)
+  })
+
+  // Bucket width is ~20 samples here.
+  it.each([
+    ['many buckets', 4000, 2000],
+    ['just over one bucket, straddling two', 4011, 22],
+  ])('keeps a gap spanning %s visible', (_label, from, length) => {
+    const y = spiky().fill(1, 0, 9000)
+    y.fill(NaN, from, from + length)
+    const out = lttb(x, y, 1000)
+    const gap = out.x.filter((_, i) => !Number.isFinite(out.y[i]))
+    expect(gap.length).toBeGreaterThan(0)
+    expect(gap.every((gx) => gx >= from && gx < from + length)).toBe(true)
+    expect(out.x.every((v, i) => i === 0 || v > out.x[i - 1])).toBe(true)
+  })
+})
