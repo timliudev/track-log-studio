@@ -39,7 +39,7 @@ export function useActiveSession(): {
 
   const distance = computed<Float64Array | null>(() =>
     track.value
-      ? cumulativeDistanceM(track.value.lat, track.value.lon, track.value.valid)
+      ? cumulativeDistanceM(track.value.lat, track.value.lon, track.value.valid, track.value.seamRows)
       : null,
   )
 

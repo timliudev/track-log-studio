@@ -295,7 +295,7 @@ const accelResults = computed<AccelSegment[]>(() => {
   if (!chName || !s || !tk || !tMs) return []
   const ch = s.get(chName)
   if (!ch) return []
-  const cumDist = cumulativeDistanceM(tk.lat, tk.lon, tk.valid)
+  const cumDist = cumulativeDistanceM(tk.lat, tk.lon, tk.valid, tk.seamRows)
   const cond = analyzer.accelCondition
   if (cond.kind === 'distance' && !(cond.distanceM > 0)) return []
   const found = cond.kind === 'distance'

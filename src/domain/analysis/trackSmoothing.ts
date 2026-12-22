@@ -201,12 +201,38 @@ function smoothRun(xs: Float64Array, ys: Float64Array, amount: number): { x: Flo
   return { x: ox, y: oy }
 }
 
+/** F4: each composite segment is its own polyline — smooth them separately
+ *  and separate them with the same NaN marker a GPS gap uses. `bounds` are the
+ *  segment start indices plus one past the last index. */
+function smoothAcrossSeams(
+  px: Float64Array,
+  py: Float64Array,
+  bounds: number[],
+  amount: number,
+): { x: Float64Array; y: Float64Array } {
+  const x: number[] = []
+  const y: number[] = []
+  for (let s = 0; s + 1 < bounds.length; s++) {
+    const part = smoothTrackRange(px, py, bounds[s], bounds[s + 1] - 1, amount)
+    if (s > 0) {
+      x.push(NaN)
+      y.push(NaN)
+    }
+    for (let i = 0; i < part.x.length; i++) {
+      x.push(part.x[i])
+      y.push(part.y[i])
+    }
+  }
+  return { x: Float64Array.from(x), y: Float64Array.from(y) }
+}
+
 /**
  * Smooth the polyline over projected-pixel index range `[lo, hi]` (inclusive,
  * same convention as TrackMap.vue's `drawPlainSegment`), preserving NaN gap
  * breaks. This is the module's one exported entry point — see the module doc
  * above for the full contract (amount mapping, the amount<=0 passthrough,
- * NaN handling, the subdivision cap, endpoint duplication).
+ * NaN handling, the subdivision cap, endpoint duplication). The path is also
+ * broken before every `seamRows` index inside the range (composite records).
  *
  * The output is always drawable exactly the way the input was: iterate
  * `[0, result.x.length - 1]`, `moveTo`/`lineTo` on non-NaN runs, break on
@@ -220,7 +246,11 @@ export function smoothTrackRange(
   lo: number,
   hi: number,
   amount: number,
+  seamRows?: readonly number[],
 ): { x: Float64Array; y: Float64Array } {
+  const seams = seamRows?.filter((row) => lo < row && row <= hi)
+  if (seams?.length) return smoothAcrossSeams(px, py, [lo, ...seams, hi + 1], amount)
+
   const clamped = clampAmount(amount)
   if (clamped <= 0 || hi < lo) {
     // The "忠實呈現" cheap path — a zero-copy view onto the caller's own
