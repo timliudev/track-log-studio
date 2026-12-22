@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useFileStore } from '@/stores/fileStore'
 import { useAnalyzerStore } from '@/stores/analyzerStore'
@@ -264,6 +264,12 @@ const compositeError = ref<string | null>(null)
 /** Name of the most recently created composite record — small inline
  *  confirmation, same convention as SessionMergePanel's `mergedName`. */
 const compositeResultName = ref<string | null>(null)
+watch(
+  () => fileStore.files.length,
+  (count) => {
+    if (count === 0) compositeResultName.value = null
+  },
+)
 
 function openCompositePicker(fileId: number): void {
   const f = fileStore.files.find((x) => x.id === fileId)
