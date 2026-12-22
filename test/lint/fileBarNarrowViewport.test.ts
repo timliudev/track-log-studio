@@ -27,3 +27,11 @@ describe('FileBar file chip', () => {
     expect(ruleBody('.pills')).toMatch(/min-width:\s*0/)
   })
 })
+
+describe('FileBar supported-formats popover', () => {
+  it('spans the bar on a narrow screen instead of hanging from the ⓘ button', () => {
+    const narrow = /@media \(max-width: 640px\)\s*\{([\s\S]*?\})\s*\}/.exec(src)?.[1] ?? ''
+    expect(narrow).toMatch(/\.sources\s*\{[^}]*position:\s*static/)
+    expect(narrow).toMatch(/\.sources-panel\s*\{[^}]*left:\s*8px;[^}]*right:\s*8px;[^}]*width:\s*auto/)
+  })
+})

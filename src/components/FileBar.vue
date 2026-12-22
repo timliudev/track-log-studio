@@ -1017,6 +1017,21 @@ function onDialogLeave(el: Element, done: () => void): void {
   box-shadow: var(--shadow-2);
   font-size: var(--text-md);
 }
+/* The ⓘ sits well right of the edge, so a panel hung from it ran off a phone
+   screen. With .sources static the panel anchors to .filebar instead; `top:
+   auto` keeps it just below the button. */
+@media (max-width: 640px) {
+  .sources {
+    position: static;
+  }
+  .sources-panel {
+    top: auto;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    margin-top: 6px;
+  }
+}
 .src-title {
   margin: 0 0 6px;
   font-weight: 600;
