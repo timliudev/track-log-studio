@@ -46,6 +46,11 @@ import {
 } from '@/domain/layout/panelState'
 import { parseLayoutLocked } from '@/domain/layout/layoutLock'
 import {
+  hasAliasData,
+  sanitizeAliasState,
+  type ChannelAliasState,
+} from '@/domain/raceChrono/channelAliases'
+import {
   parseCurrentValuesFieldPrefs,
   defaultCurrentValuesFieldPrefs,
   type CurrentValuesFieldPrefs,
@@ -79,12 +84,15 @@ export interface SettingsExportBundle {
   drivetrain: PersistedDrivetrain
   /** Present only when the user opted in via the "include layout" toggle. */
   layout?: LayoutSettings
+  /** RC3 channel naming presets (F7); present only when there is something in them. */
+  channelAliases?: ChannelAliasState
 }
 
 export interface BuildExportBundleInput {
   appearance: AppearanceSettings
   drivetrain: PersistedDrivetrain
   layout?: LayoutSettings
+  channelAliases?: ChannelAliasState
   /** Injectable clock for deterministic tests; defaults to `new Date()`. */
   now?: () => Date
 }
@@ -100,6 +108,9 @@ export function buildExportBundle(input: BuildExportBundleInput): SettingsExport
     drivetrain: input.drivetrain,
   }
   if (input.layout) bundle.layout = input.layout
+  if (input.channelAliases && hasAliasData(input.channelAliases)) {
+    bundle.channelAliases = input.channelAliases
+  }
   return bundle
 }
 
@@ -165,6 +176,10 @@ export function parseImportBundle(json: string): ImportResult {
     }
   }
 
+  // Absent (or unusable) in older exports: leave the device's presets alone.
+  const sanitizedAliases = sanitizeAliasState(d.channelAliases)
+  const channelAliases = hasAliasData(sanitizedAliases) ? sanitizedAliases : undefined
+
   return {
     ok: true,
     bundle: {
@@ -173,6 +188,7 @@ export function parseImportBundle(json: string): ImportResult {
       appearance,
       drivetrain,
       layout,
+      ...(channelAliases ? { channelAliases } : {}),
     },
   }
 }

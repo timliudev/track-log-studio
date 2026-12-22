@@ -13,6 +13,13 @@ import {
   humanize,
   isRcIdentifier,
 } from './semantic'
+import {
+  aliasUnit,
+  resolveAliasLabels,
+  toVboTitle,
+  toVboToken,
+  type ChannelAliasTable,
+} from '@/domain/raceChrono/channelAliases'
 import { encodeExportMetadata, normalizeExportMetadata, type ExportMetadata } from '@/domain/export/metadata'
 
 const EOL = '\r\n'
@@ -42,8 +49,10 @@ export type VboKind = 'semantic' | 'passthrough' | 'analog' | 'digital'
 
 /** One non-GPS ECU channel resolved for both .vbo flavours. */
 export interface VboChannel {
-  /** Original ECU canonical name (Circuit Tools header). */
+  /** Original ECU canonical name (the parsed channel key). */
   readonly ctTitle: string
+  /** Circuit Tools header title: {@link ctTitle}, or the user's alias (F7). */
+  readonly label: string
   /** ECU name sanitised for the [column names] token (spaces/dots → '_'). */
   readonly ctToken: string
   /** RaceChrono `rc_` identifier (its header *and* token). */
@@ -65,6 +74,7 @@ export interface VboChannel {
  */
 export interface VboSkippedChannel {
   readonly ctTitle: string
+  readonly label: string
   readonly description: string
   readonly unit: string
 }
@@ -289,6 +299,9 @@ type CatalogEntry =
  * identical slot names, independent of the session's channel order and of
  * whether passthrough / all-NaN channels have data.
  *
+ * User aliases (F7) only change `label` / `ctToken` / `unit`: classification,
+ * `rcName` and slot order all keep working off the raw channel.
+ *
  * LIMITS — what is NOT stable across sessions:
  *  (a) adding or removing a generic channel shifts the slots of the
  *      same-bucket channels that sort after it by name;
@@ -298,9 +311,14 @@ type CatalogEntry =
  *  (c) digital overflow beyond 63 lands in `rc_analog_*` AFTER the analog
  *      channels, so a change in the analog count shifts every overflow slot.
  */
-export function buildVboCatalog(session: LogSession): VboCatalog {
+export function buildVboCatalog(session: LogSession, aliases: ChannelAliasTable = {}): VboCatalog {
   const n = session.rowCount
   const alloc = new Allocator()
+  const labels = resolveAliasLabels(aliases, session.channels.map((c) => c.name))
+  const labelOf = (name: string): string => {
+    const alias = labels.get(name)
+    return alias === undefined ? name : toVboTitle(alias)
+  }
   const skipped: VboSkippedChannel[] = []
 
   // Pass 1: reserve every channel whose name is ALREADY a valid rc_
@@ -328,7 +346,12 @@ export function buildVboCatalog(session: LogSession): VboCatalog {
     if (name === '' || GPS_CONSUMED.has(name) || VBO_ONLY_CONSUMED.has(name)) continue
 
     if (isAllNaN(ch.data, n)) {
-      skipped.push({ ctTitle: name, description: ch.description ?? '', unit: ch.unit ?? '' })
+      skipped.push({
+        ctTitle: name,
+        label: labelOf(name),
+        description: ch.description ?? '',
+        unit: aliasUnit(aliases, name, ch.unit) ?? '',
+      })
       continue
     }
 
@@ -384,10 +407,14 @@ export function buildVboCatalog(session: LogSession): VboCatalog {
     }
     return {
       ctTitle: name,
-      ctToken: name.replace(/ /g, '_').replace(/\./g, '_'),
+      label: labelOf(name),
+      ctToken: labels.has(name)
+        ? toVboToken(labels.get(name)!)
+        : name.replace(/ /g, '_').replace(/\./g, '_'),
       rcName,
       rcLabel: humanize(rcName),
-      unit,
+      // A semantic slot has a fixed SI unit; anything else takes the user's label.
+      unit: kind === 'semantic' ? unit : (aliasUnit(aliases, name, undefined) ?? unit),
       data: ch.data,
       scale,
       kind,
@@ -403,16 +430,22 @@ export function buildVboCatalog(session: LogSession): VboCatalog {
  * data at all (B124). Same content as _channels.csv, for rendering an in-app
  * preview.
  */
-export function buildVboDisplayMap(session: LogSession): VboMapRow[] {
+export function buildVboDisplayMap(
+  session: LogSession,
+  aliases: ChannelAliasTable = {},
+): VboMapRow[] {
   const rows: VboMapRow[] = []
   for (const [title, , unit] of BASE_HEADER) {
     rows.push({ ecu: title, description: '', rcId: '', unit, kind: 'gps' })
   }
-  const { channels, skipped } = buildVboCatalog(session)
+  const { channels, skipped } = buildVboCatalog(session, aliases)
+  // A renamed channel shows its raw name where it would otherwise have no description.
+  const describe = (c: { ctTitle: string; label: string; description: string }): string =>
+    c.description || (c.label !== c.ctTitle ? c.ctTitle : '')
   for (const c of channels) {
     rows.push({
-      ecu: c.ctTitle,
-      description: c.description,
+      ecu: c.label,
+      description: describe(c),
       rcId: c.rcName,
       unit: c.unit,
       kind: c.kind,
@@ -420,8 +453,8 @@ export function buildVboDisplayMap(session: LogSession): VboMapRow[] {
   }
   for (const s of skipped) {
     rows.push({
-      ecu: s.ctTitle,
-      description: s.description,
+      ecu: s.label,
+      description: describe(s),
       rcId: '—',
       unit: s.unit,
       kind: 'skipped',
@@ -446,6 +479,7 @@ export function convertToVbo(
   sourceName: string,
   now: Date = new Date(),
   metadata?: ExportMetadata,
+  aliases: ChannelAliasTable = {},
 ): VboArtifact[] {
   const n = session.rowCount
   const created = session.meta.createdDate
@@ -539,14 +573,16 @@ export function convertToVbo(
   }
 
   // --- Classify each non-GPS channel and assign an rc_ identifier ---
-  const { channels, skipped } = buildVboCatalog(session)
+  const { channels, skipped } = buildVboCatalog(session, aliases)
 
   // Channel-map comment block — shared by both flavours. (Circuit Tools hangs
   // on the literal "[header]", so _ct gets this bracket-free map too instead of
   // a "[header] uses original ECU names" note.)
   const commentMap = ['Channel map  ECU_name | RaceChrono_label | rc_id | unit']
   for (const c of channels) {
-    commentMap.push(`  ${c.ctTitle} | ${c.rcLabel} | ${c.rcName} | ${c.unit}`)
+    // ':' would let an alias read back as a "key: value" comment (TLS-Metadata).
+    const label = c.label === c.ctTitle ? c.label : c.label.replace(/:/g, ';')
+    commentMap.push(`  ${label} | ${c.rcLabel} | ${c.rcName} | ${c.unit}`)
   }
   const metadataPayload = encodeExportMetadata(metadata)
 
@@ -570,7 +606,7 @@ export function convertToVbo(
 
     out.push(EOL + '[header]' + EOL)
     for (const [title] of BASE_HEADER) out.push(title + EOL)
-    for (const c of channels) out.push((variant === 'ct' ? c.ctTitle : c.rcName) + EOL)
+    for (const c of channels) out.push((variant === 'ct' ? c.label : c.rcName) + EOL)
 
     out.push(EOL + '[channel units]' + EOL)
     for (const [, , unit] of BASE_HEADER) out.push(unit + EOL)
@@ -632,7 +668,7 @@ export function convertToVbo(
       rows.push([
         c.ctTitle,
         c.description,
-        c.ctTitle,
+        c.label,
         c.rcLabel,
         c.rcName,
         c.unit,
@@ -640,7 +676,7 @@ export function convertToVbo(
       ])
     }
     for (const s of skipped) {
-      rows.push([s.ctTitle, s.description, s.ctTitle, s.ctTitle, '—', s.unit, '已略過(整條無資料)'])
+      rows.push([s.ctTitle, s.description, s.label, s.label, '—', s.unit, '已略過(整條無資料)'])
     }
     const cvtNotes = normalizeExportMetadata(metadata).cvtNotes ?? []
     if (cvtNotes.length > 0) {

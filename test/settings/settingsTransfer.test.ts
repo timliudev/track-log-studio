@@ -6,6 +6,7 @@ import {
   SETTINGS_EXPORT_SCHEMA_VERSION,
   type SettingsExportBundle,
 } from '@/domain/settings/settingsTransfer'
+import type { ChannelAliasState } from '@/domain/raceChrono/channelAliases'
 import { defaultAppearanceSettings } from '@/stores/settingsStore'
 import { mergeCvtFormState, mergeMtFormState, type MtFormState } from '@/stores/drivetrainStore'
 import { defaultLayout } from '@/domain/layout/dashboardLayout'
@@ -306,5 +307,41 @@ describe('settingsTransfer — parseImportBundle', () => {
       if (!result.ok) return
       expect(result.bundle.layout?.panelState.pinnedIds).toEqual(['map'])
     })
+  })
+})
+
+describe('F7 — channel naming presets in the settings bundle', () => {
+  const base = () => ({
+    appearance: APPEARANCE,
+    drivetrain: DRIVETRAIN,
+  })
+  const state: ChannelAliasState = {
+    activeId: 'p2',
+    presets: [
+      { id: 'p1', name: 'Bike', aliases: { rc_analog_5: { name: 'Battery', unit: 'V' } } },
+      { id: 'p2', name: '', aliases: {} },
+    ],
+  }
+
+  it('round-trips through export and import', () => {
+    const json = serializeExportBundle(buildExportBundle({ ...base(), channelAliases: state }))
+    const result = parseImportBundle(json)
+    expect(result.ok && result.bundle.channelAliases).toEqual(state)
+  })
+
+  it('is left out entirely while there is nothing in it', () => {
+    const now = () => new Date(Date.UTC(2026, 0, 1))
+    const empty = { activeId: 'p1', presets: [{ id: 'p1', name: '', aliases: {} }] }
+    expect(serializeExportBundle(buildExportBundle({ ...base(), now, channelAliases: empty }))).toBe(
+      serializeExportBundle(buildExportBundle({ ...base(), now })),
+    )
+  })
+
+  it('ignores an absent or garbage section instead of failing the import', () => {
+    for (const channelAliases of [undefined, 'x', 3, { presets: 'no' }]) {
+      const result = parseImportBundle(JSON.stringify({ channelAliases }))
+      expect(result.ok).toBe(true)
+      expect(result.ok && 'channelAliases' in result.bundle).toBe(false)
+    }
   })
 })

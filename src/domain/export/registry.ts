@@ -5,6 +5,7 @@ import { convertToVbo } from './vbo/VboExporter'
 import { convertToCsv } from './csv/CsvExporter'
 import type { ExportMetadata } from './metadata'
 import { normalizeExportMetadata } from './metadata'
+import type { ChannelAliasTable } from '@/domain/raceChrono/channelAliases'
 
 /** One output file produced by an ExportFormat. */
 export interface ExportArtifact {
@@ -23,6 +24,9 @@ export interface ExportOptions {
   readonly now?: Date
   /** Session-specific annotations supplied by the file/session owner. */
   readonly metadata?: ExportMetadata
+  /** User display names for RC3 analog/digital columns (F7). The .nmea format
+   *  has no column names and ignores them. */
+  readonly channelAliases?: ChannelAliasTable
 }
 
 /**
@@ -67,7 +71,7 @@ const vboFormat: ExportFormat = {
   fileExtension: 'vbo',
   exportSession(session, sourceName, options) {
     const metadata = metadataFor(session, options)
-    return convertToVbo(session, sourceName, options?.now, metadata).map((a) => ({
+    return convertToVbo(session, sourceName, options?.now, metadata, options?.channelAliases).map((a) => ({
       suffix: a.suffix,
       ext: a.ext,
       content: a.content,
@@ -80,7 +84,7 @@ const csvFormat: ExportFormat = {
   fileExtension: 'csv',
   exportSession(session, _sourceName, options) {
     const metadata = metadataFor(session, options)
-    return convertToCsv(session, metadata).map((a) => ({
+    return convertToCsv(session, metadata, options?.channelAliases).map((a) => ({
       suffix: a.suffix,
       ext: a.ext,
       content: a.content,

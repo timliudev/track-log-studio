@@ -5,6 +5,7 @@ import { storeToRefs } from 'pinia'
 import { useSettingsStore } from '@/stores/settingsStore'
 import type { TzOverride } from '@/stores/settingsStore'
 import { useDrivetrainStore } from '@/stores/drivetrainStore'
+import { useChannelAliasStore } from '@/stores/channelAliasStore'
 import { useInputCapabilities } from '@/composables/useInputCapabilities'
 import { detectLocale, type LocaleCode } from '@/i18n'
 import { thirdPartyLicenses } from '@/data/licenses'
@@ -40,6 +41,7 @@ const settingsStore = useSettingsStore()
 const { tzOverride, themePref, localePref, inputModePref, centreCursorMode, trackLineSmoothing } =
   storeToRefs(settingsStore)
 const drivetrainStore = useDrivetrainStore()
+const channelAliasStore = useChannelAliasStore()
 
 // Whole-hour offsets UTC-12 .. UTC+14; value is offset minutes east of UTC.
 const tzHours = Array.from({ length: 27 }, (_, i) => i - 12)
@@ -147,6 +149,7 @@ function downloadJsonFile(name: string, json: string): void {
 
 function exportSettings(): void {
   const bundle = buildExportBundle({
+    channelAliases: channelAliasStore.state,
     appearance: {
       themePref: themePref.value,
       localePref: localePref.value,
@@ -211,6 +214,7 @@ async function onImportFileChange(event: Event): Promise<void> {
   const { bundle } = result
   settingsStore.applyAppearance(bundle.appearance)
   drivetrainStore.applyImported(bundle.drivetrain)
+  if (bundle.channelAliases) channelAliasStore.applyImported(bundle.channelAliases)
 
   if (bundle.layout) {
     saveLayout(bundle.layout.dashboardLayout)
