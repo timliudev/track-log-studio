@@ -87,3 +87,72 @@ describe('sessionStartAnchor — createdDateIsEnd (B139)', () => {
     expect(sessionStartAnchor(session)!.startUtcMs).toBe(created.getTime() - 2 * 100)
   })
 })
+
+describe('sessionStartAnchor — placeholder UTC before the first fix', () => {
+  /** rows of [elapsedMs, hh, mm, ss, ms]; created shortly after the rows' UTC time. */
+  function anchorOf(rows: number[][], created: Date) {
+    const col = (i: number) => rows.map((r) => r[i])
+    const session = new LogSession(
+      [
+        ch('Time', col(0)),
+        ch('GPS_UTC_hh', col(1)),
+        ch('GPS_UTC_mm', col(2)),
+        ch('GPS_UTC_ss', col(3)),
+        ch('GPS_UTC_ms', col(4)),
+      ],
+      meta(created),
+    )
+    return sessionStartAnchor(session)!
+  }
+  const created = new Date(Date.UTC(2026, 0, 1, 8))
+
+  it('skips the all-zero rows logged before the first fix', () => {
+    const anchor = anchorOf(
+      [
+        [0, 0, 0, 0, 0],
+        [1000, 0, 0, 0, 0],
+        [2000, 6, 30, 2, 0],
+      ],
+      created,
+    )
+    expect(anchor.source).toBe('gpsUtc')
+    expect(anchor.startUtcMs).toBe(Date.UTC(2026, 0, 1, 6, 30, 0))
+  })
+
+  it('falls back to the created date when the GPS never produced a clock', () => {
+    const anchor = anchorOf(
+      [
+        [0, 0, 0, 0, 0],
+        [1000, 0, 0, 0, 0],
+      ],
+      created,
+    )
+    expect(anchor.source).toBe('created')
+    expect(anchor.startUtcMs).toBe(created.getTime())
+  })
+
+  it('keeps a genuine 00:00:00.000 that the clock runs on from', () => {
+    const anchor = anchorOf(
+      [
+        [0, 0, 0, 0, 0],
+        [50, 0, 0, 0, 0],
+        [100, 0, 0, 0, 100],
+      ],
+      new Date(Date.UTC(2026, 0, 2, 0, 30)),
+    )
+    expect(anchor.source).toBe('gpsUtc')
+    expect(anchor.startUtcMs).toBe(Date.UTC(2026, 0, 2))
+  })
+
+  it('treats a long zero run as placeholder even when the fix lands just after midnight', () => {
+    const anchor = anchorOf(
+      [
+        [0, 0, 0, 0, 0],
+        [30_000, 0, 0, 0, 0],
+        [60_000, 0, 0, 0, 500],
+      ],
+      new Date(Date.UTC(2026, 0, 2, 0, 30)),
+    )
+    expect(anchor.startUtcMs).toBe(Date.UTC(2026, 0, 2, 0, 0, 0, 500) - 60_000)
+  })
+})
