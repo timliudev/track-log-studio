@@ -278,3 +278,33 @@ describe('useSessionMerge', () => {
     expect(merge.alignment.value).toBeNull()
   })
 })
+
+describe('useSessionMerge — auto-align speed fallback', () => {
+  const meta = { formatId: 'superX' as const, createdDate: null, headerInfo: {} }
+  const timeMs = Array.from({ length: 200 }, (_, i) => i * 100)
+  const speed = timeMs.map((t) => 60 + 30 * Math.sin(t / 1700) + 10 * Math.sin(t / 500))
+
+  it.each([
+    ['stuck at zero', () => 0],
+    ['flat', () => 0.3],
+    ['all NaN', () => NaN],
+  ])('aligns on Vehicle_Speed when GPS_Speed is %s', (_label, dead) => {
+    const fileStore = useFileStore()
+    const base = new LogSession(
+      [channel('Time', timeMs), channel('GPS_Speed', timeMs.map(dead)), channel('Vehicle_Speed', speed)],
+      meta,
+    )
+    const gps = new LogSession([channel('Time', timeMs), channel('GPS_Speed', speed)], meta)
+    const merge = useSessionMerge()
+    merge.baseId.value = fileStore.addMergedSession('base.loga', base)
+    merge.gpsId.value = fileStore.addMergedSession('gps.nmea', gps)
+
+    merge.autoAlign()
+
+    expect(merge.lastError.value).toBeNull()
+    expect(Math.abs(merge.offsetMs.value!)).toBeLessThanOrEqual(100) // one scan step
+    expect(merge.alignment.value!.score).toBeGreaterThan(0.9)
+    // The preview draws the same channel that was aligned on.
+    expect(Math.max(...merge.overlay.value!.base.map((v) => v ?? 0))).toBeGreaterThan(50)
+  })
+})
