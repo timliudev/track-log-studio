@@ -216,7 +216,6 @@ function resetChartOffset(id: number): void {
               class="swatch"
               :style="{ background: table.color }"
             />
-            {{ row.index + 1 }}
           </div>
         </template>
         <template #trail-header>

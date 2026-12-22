@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useFileStore } from '@/stores/fileStore'
 import { useAnalyzerStore } from '@/stores/analyzerStore'
@@ -115,8 +115,22 @@ const gpsFormats = computed(() => [
   { id: 'rcnx', ext: dotExt('rcnx') },
 ])
 
+/** Multi-session archives still waiting for a session choice, asked one at a
+ *  time: several can arrive in one pick or drop. */
+type PendingPick =
+  | { kind: 'rcnx'; id: number; file: File; sessions: RcnxSessionInfo[] }
+  | { kind: 'rcz'; id: number; file: File; sessions: RczSessionInfo[] }
+const pickQueue = shallowRef<PendingPick[]>([])
+const currentPick = computed(
+  () => pickQueue.value.find((p) => fileStore.files.some((f) => f.id === p.id)) ?? null,
+)
+
+function takePick(pick: PendingPick): void {
+  pickQueue.value = pickQueue.value.filter((p) => p !== pick)
+}
+
 /** Pending .rcnx multi-session choice, shown as a small inline picker. */
-const pendingRcnx = ref<{ id: number; file: File; sessions: RcnxSessionInfo[] } | null>(null)
+const pendingRcnx = computed(() => (currentPick.value?.kind === 'rcnx' ? currentPick.value : null))
 
 /** The session with the most WayPoints — same default as parseRcnx itself. */
 function largestSession(sessions: RcnxSessionInfo[]): RcnxSessionInfo {
@@ -216,6 +230,7 @@ async function switchRcnxSession(fileId: number, sessionIndex: number): Promise<
       lapStore.clearSelection()
       lapStore.clearExcluded()
       lapStore.clearPrimaryOffsets()
+      analyzer.resetViewWindow()
     } else {
       // Comparison recording: its cross-session selection/manual-exclusion
       // state is keyed by fileId (unlike the primary's), so only ITS entry
@@ -387,7 +402,7 @@ async function importOne(file: File): Promise<void> {
     if (imp.id === 'rcnx') {
       const sessions = await inspectRcnxFile(file)
       if (sessions.length > 1) {
-        pendingRcnx.value = { id, file, sessions }
+        pickQueue.value = [...pickQueue.value, { kind: 'rcnx', id, file, sessions }]
         return
       }
       await finishRcnxImport(id, file, sessions[0]?.n ?? 0, sessions)
@@ -400,7 +415,7 @@ async function importOne(file: File): Promise<void> {
       const sessions = await inspectRczFile(file)
       if (sessions) {
         if (sessions.length > 1) {
-          pendingRcz.value = { id, file, sessions }
+          pickQueue.value = [...pickQueue.value, { kind: 'rcz', id, file, sessions }]
           return
         }
         if (sessions.length === 1) {
@@ -421,19 +436,19 @@ async function importOne(file: File): Promise<void> {
 async function choosePendingSession(n: number): Promise<void> {
   const pending = pendingRcnx.value
   if (!pending) return
-  pendingRcnx.value = null
+  takePick(pending)
   await finishRcnxImport(pending.id, pending.file, n, pending.sessions)
 }
 
 function cancelPendingRcnx(): void {
   const pending = pendingRcnx.value
   if (!pending) return
-  pendingRcnx.value = null
+  takePick(pending)
   fileStore.removeFile(pending.id)
 }
 
 /** Pending `.rcz` device-backup session choice, shown as a small inline picker. */
-const pendingRcz = ref<{ id: number; file: File; sessions: RczSessionInfo[] } | null>(null)
+const pendingRcz = computed(() => (currentPick.value?.kind === 'rcz' ? currentPick.value : null))
 
 async function finishRczImport(id: number, file: File, sessionKey: string): Promise<void> {
   try {
@@ -453,14 +468,14 @@ async function finishRczImport(id: number, file: File, sessionKey: string): Prom
 async function choosePendingRczSession(key: string): Promise<void> {
   const pending = pendingRcz.value
   if (!pending) return
-  pendingRcz.value = null
+  takePick(pending)
   await finishRczImport(pending.id, pending.file, key)
 }
 
 function cancelPendingRcz(): void {
   const pending = pendingRcz.value
   if (!pending) return
-  pendingRcz.value = null
+  takePick(pending)
   fileStore.removeFile(pending.id)
 }
 
@@ -830,7 +845,7 @@ function onDialogLeave(el: Element, done: () => void): void {
           <p class="rcnx-picker-file">{{ t('fileBar.rcnxPicker.fileLabel') }}: {{ pendingRcnx.file.name }}</p>
           <ul class="rcnx-picker-list">
             <li v-for="s in pendingRcnx.sessions" :key="s.n">
-              <button type="button" class="rcnx-session-btn" @click="choosePendingSession(s.n)">
+              <button type="button" class="rcnx-session-btn" @click="$event.detail > 1 || choosePendingSession(s.n)">
                 <span class="rcnx-session-name">
                   {{ s.trackName || t('fileBar.rcnxPicker.session', { n: s.n }) }}
                   <span v-if="s.n === largestSession(pendingRcnx.sessions).n" class="rcnx-recommended">
@@ -862,7 +877,7 @@ function onDialogLeave(el: Element, done: () => void): void {
           <p class="rcnx-picker-file">{{ t('fileBar.rcnxPicker.fileLabel') }}: {{ pendingRcz.file.name }}</p>
           <ul class="rcnx-picker-list">
             <li v-for="s in pendingRcz.sessions" :key="s.key">
-              <button type="button" class="rcnx-session-btn" @click="choosePendingRczSession(s.key)">
+              <button type="button" class="rcnx-session-btn" @click="$event.detail > 1 || choosePendingRczSession(s.key)">
                 <span class="rcnx-session-name">
                   {{ rczDateLabel(s) || s.key }}
                 </span>

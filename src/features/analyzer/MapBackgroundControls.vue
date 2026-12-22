@@ -4,7 +4,11 @@ import { useI18n } from 'vue-i18n'
 import type { MapBackgroundKind, MapBackgroundSettings } from '@/domain/analysis/mapBackground'
 import { validateBackgroundImage } from '@/domain/analysis/mapBackground'
 
-const props = defineProps<{ settings: MapBackgroundSettings; hasImage: boolean }>()
+const props = defineProps<{
+  settings: MapBackgroundSettings
+  hasImage: boolean
+  uploadFailed?: boolean
+}>()
 const emit = defineEmits<{
   upload: [File]
   kind: [MapBackgroundKind]
@@ -75,6 +79,7 @@ function choose(e: Event): void {
         <input type="password" autocomplete="off" :value="props.settings.satelliteApiKey" @input="emit('satelliteKey', ($event.target as HTMLInputElement).value)" />
       </label>
       <p v-if="error" class="error">{{ error }}</p>
+      <p v-else-if="props.uploadFailed" class="error" role="alert">{{ t('analyzer.mapBackground.uploadStorageError') }}</p>
     </div>
   </div>
 </template>

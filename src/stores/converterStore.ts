@@ -128,6 +128,18 @@ export const useConverterStore = defineStore('converter', () => {
 
   const readyFiles = computed(() => fileStore.readyFiles)
   const readySessions = computed(() => fileStore.readySessions)
+
+  // Results are a snapshot of one format and one set of recordings; drop them
+  // when either changes. Sync, so a conversion run right afterwards is kept.
+  watch(outputFormat, () => (results.value = []), { flush: 'sync' })
+  watch(
+    readySessions,
+    (next, prev) => {
+      const same = next.length === prev.length && next.every((s, i) => s === prev[i])
+      if (!same) results.value = []
+    },
+    { flush: 'sync' },
+  )
   const savableEntries = computed(() => fileStore.savableEntries)
 
   /**

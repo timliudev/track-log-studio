@@ -137,4 +137,18 @@ describe('circuitKey', () => {
     const b = `${(60 + CIRCUIT_MATCH_TOLERANCE_DEG * 2).toFixed(3)},120.500`
     expect(circuitKeysMatch(a, b)).toBe(false)
   })
+
+  it.each([
+    ['25.000,121.500', '25.001,121.500'],
+    ['25.001,121.500', '25.002,121.500'],
+    ['0.000,121.500', '0.000,121.501'],
+    ['25.000,121.500', '25.001,121.501'],
+  ])('circuitKeysMatch: adjacent grid cells %s / %s match despite float error', (a, b) => {
+    expect(circuitKeysMatch(a, b)).toBe(true)
+    expect(circuitKeysMatch(b, a)).toBe(true)
+  })
+
+  it('circuitKeysMatch: two grid cells apart in latitude does not match', () => {
+    expect(circuitKeysMatch('25.000,121.500', '25.002,121.500')).toBe(false)
+  })
 })

@@ -377,3 +377,41 @@ describe('analyzerStore — chart persistence (T5)', () => {
     expect(s.charts).toEqual([{ kind: 'timeseries', id: 1, channels: [] }])
   })
 })
+
+describe('analyzerStore view reset on primary change', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  function zoomed() {
+    const analyzer = useAnalyzerStore()
+    analyzer.activeFileId = 1
+    analyzer.setXRange({ min: 150, max: 190 })
+    analyzer.setCursorAt(12, 0.5)
+    analyzer.setOverlayCursor(3)
+    return analyzer
+  }
+
+  it('drops zoom and cursors when another file becomes primary', () => {
+    const analyzer = zoomed()
+    analyzer.activeFileId = 2
+    expect(analyzer.xRange).toBeNull()
+    expect(analyzer.cursorIdx).toBeNull()
+    expect(analyzer.cursorFrac).toBe(0)
+    expect(analyzer.overlayCursorIdx).toBeNull()
+  })
+
+  it('keeps them while the primary stays the same', () => {
+    const analyzer = zoomed()
+    analyzer.activeFileId = 1
+    analyzer.selectedSessions = [2]
+    expect(analyzer.xRange).toEqual({ min: 150, max: 190 })
+    expect(analyzer.cursorIdx).toBe(12)
+    expect(analyzer.overlayCursorIdx).toBe(3)
+  })
+
+  it('leaves a zoom set right after the file change alone', () => {
+    const analyzer = zoomed()
+    analyzer.activeFileId = 2
+    analyzer.setXRange({ min: 1, max: 2 })
+    expect(analyzer.xRange).toEqual({ min: 1, max: 2 })
+  })
+})

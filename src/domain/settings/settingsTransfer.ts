@@ -6,7 +6,9 @@
  * (gear ratios, tire/wheel circumference, redline — see drivetrainStore's
  * `PersistedDrivetrain`), and OPTIONALLY the analyzer dashboard layout
  * (grid positions + per-card collapse/pin/mobile-order state — see
- * `domain/layout/dashboardLayout.ts` / `panelState.ts` / `layoutLock.ts`).
+ * `domain/layout/dashboardLayout.ts` / `panelState.ts` / `layoutLock.ts` —
+ * plus the chart cards and card visibility those positions refer to, see
+ * `chartConfigs.ts` / `cardVisibility.ts`).
  * Layout is opt-in (via the `layout` param being present/absent) because it's
  * a bulkier, more device-specific preference than the other two — the
  * Settings UI exposes this as an "include layout" toggle.
@@ -18,7 +20,7 @@
  *
  * Deliberately reuses each domain's OWN sanitizer (`mergeAppearanceSettings`,
  * `mergeMtFormState`/`mergeCvtFormState`, `parseLayout`, `parsePanelState`,
- * `parseLayoutLocked`) rather than re-implementing shape validation here —
+ * `parseLayoutLocked`, `parseCharts`, `parseCardVisibilityPrefs`) rather than re-implementing shape validation here —
  * those are the same functions each store/module already uses to guard its
  * own localStorage reads, so an imported bundle is held to exactly the same
  * "tolerate missing fields, reject-and-default on garbage" standard as a
@@ -45,6 +47,11 @@ import {
   type PanelState,
 } from '@/domain/layout/panelState'
 import { parseLayoutLocked } from '@/domain/layout/layoutLock'
+import { parseCharts, type ChartConfig } from '@/domain/layout/chartConfigs'
+import {
+  parseCardVisibilityPrefs,
+  type CardVisibilityPrefs,
+} from '@/domain/layout/cardVisibility'
 import {
   hasAliasData,
   sanitizeAliasState,
@@ -73,6 +80,10 @@ export interface LayoutSettings {
    *  device-specific dashboard preference the "include layout" toggle already
    *  covers — see `domain/analysis/currentValuesFieldPrefs.ts`'s module doc. */
   currentValuesFieldPrefs: CurrentValuesFieldPrefs
+  /** Optional: absent from older bundles, and then left as they are on the
+   *  importing device rather than reset to a default. */
+  charts?: ChartConfig[]
+  cardVisibility?: CardVisibilityPrefs
 }
 
 export interface SettingsExportBundle {
@@ -174,6 +185,10 @@ export function parseImportBundle(json: string): ImportResult {
         parseCurrentValuesFieldPrefs(JSON.stringify(l.currentValuesFieldPrefs ?? null)) ??
         defaultCurrentValuesFieldPrefs(),
     }
+    const charts = parseCharts(JSON.stringify(l.charts ?? null))
+    if (charts) layout.charts = charts
+    const cardVisibility = parseCardVisibilityPrefs(JSON.stringify(l.cardVisibility ?? null))
+    if (cardVisibility) layout.cardVisibility = cardVisibility
   }
 
   // Absent (or unusable) in older exports: leave the device's presets alone.
