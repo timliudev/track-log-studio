@@ -535,7 +535,7 @@ export default {
       resultsHeading: 'Results',
       colGear: 'Gear',
       colTotalReduction: 'Total reduction',
-      colSpeedAtRedline: 'Speed @ redline',
+      colSpeedAtRedline: "Speed {'@'} redline",
       topSpeed: 'Theoretical top speed: {speed} (gear {gear})',
       invalidSpec: 'Enter a complete, valid spec above (ratios/teeth, final drive, tire spec or circumference) to see results and the chart.',
       chartHeading: 'Speed vs. RPM (theoretical lines over measured scatter)',
