@@ -1769,6 +1769,7 @@ watch(background.image, () => draw())
       class="background-control"
       :settings="background.settings.value"
       :has-image="Boolean(background.image)"
+      :upload-failed="background.uploadFailed.value"
       @upload="async (file) => await background.upload(file)"
       @kind="background.setKind"
       @satellite-key="background.setSatelliteKey"

@@ -95,3 +95,13 @@ describe('MapBackgroundControls custom-image flow (B69)', () => {
     expect(wrapper.find('.align-buttons').exists()).toBe(false)
   })
 })
+
+describe('MapBackgroundControls storage failure', () => {
+  it('says so when the chosen image could not be stored', async () => {
+    const wrapper = mountControls()
+    await wrapper.get('button.toggle').trigger('click')
+    expect(wrapper.find('.error').exists()).toBe(false)
+    await wrapper.setProps({ uploadFailed: true })
+    expect(wrapper.get('.error').text()).toBe(zhHant.analyzer.mapBackground.uploadStorageError)
+  })
+})
