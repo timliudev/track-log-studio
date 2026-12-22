@@ -513,6 +513,7 @@ const hasSuspensionChannel = computed(() =>
 )
 const cardDataContext = computed<CardDataContext>(() => ({
   hasSectorGates: sectorStore.gates.length > 0,
+  hasStartFinishLine: lapStore.line != null,
   hasAccelSegment: accelResults.value.length > 0,
   hasSuspensionChannel: hasSuspensionChannel.value,
   drivetrainKind: drivetrainStore.kind,
