@@ -6,6 +6,8 @@ import { SLOT_IDS, LEGACY_PY_MAPPING, type Rc3Mapping } from './mapping'
 import { makeFixResolver, type GpsFix } from '@/domain/gps/gpsFix'
 import { encodeExportMetadata, type ExportMetadata } from '@/domain/export/metadata'
 import { padInt } from '@/domain/export/vbo/format'
+import { createdDateToStartMs, sessionDurationMs } from '@/domain/model/sessionStart'
+import { DAY_MS, utcDayUnwrapper } from '@/domain/model/utcDay'
 
 /** Format a number with fixed decimals (matches Python f"{v:.Nf}"). */
 function fmt(v: number, decimals = 3): string {
@@ -17,8 +19,10 @@ function fmtMin(v: number): string {
   return v.toFixed(4).padStart(7, '0')
 }
 
-function ddmmyy(d: number, m: number, y: number): string {
-  return `${padInt(d, 2)}${padInt(m + 1, 2)}${padInt(y % 100, 2)}`
+/** The RMC `ddmmyy` field: the UTC date of an instant. */
+function ddmmyy(epochMs: number): string {
+  const d = new Date(epochMs)
+  return `${padInt(d.getUTCDate(), 2)}${padInt(d.getUTCMonth() + 1, 2)}${padInt(d.getUTCFullYear() % 100, 2)}`
 }
 
 /**
@@ -34,8 +38,9 @@ function ddmmyy(d: number, m: number, y: number): string {
  *
  * GPS handling:
  *  - Real time (Super2/SuperX): GPS_Valid gates the first fix, GPS_UTC gives the
- *    time, Created Date gives the RMC date. RMC+RC3 reproduce loga2nmea.py
- *    (with GGA added on top).
+ *    time, and the RMC date is the UTC date nearest to the Created Date instant,
+ *    rolling at UTC midnight. RMC+RC3 reproduce loga2nmea.py (with GGA added on
+ *    top).
  *  - Synthesized time (RaceAMP/logger2): has position but no validity/UTC, so a
  *    fix is any non-zero coordinate and timestamps are synthesized from `now`
  *    plus the log's elapsed Time column (preserves real intervals).
@@ -163,15 +168,36 @@ export class Rc3NmeaExporter implements Exporter {
 
     // Date + synthesized-time anchoring.
     const created = session.meta.createdDate
-    const realDateStr = created
-      ? ddmmyy(created.getDate(), created.getMonth(), created.getFullYear())
-      : '010100'
-    const synthDateStr = ddmmyy(now.getUTCDate(), now.getUTCMonth(), now.getUTCFullYear())
-    const dateStr = hasUtc ? realDateStr : synthDateStr
-
     const stepMs = session.sampleIntervalMs ?? 100
     const t0 = firstFixRow >= 0 ? (timeCh ? timeCh[firstFixRow] : firstFixRow * stepMs) : 0
     const nowMs = now.getTime()
+    const elapsedAt = (i: number): number => (timeCh ? timeCh[i] : i * stepMs) - t0
+
+    // RMC date of a GPS-clocked row: the UTC day that puts the first clocked
+    // fix nearest to where createdDate says it was, then unwrapped row by row.
+    const startMs = created
+      ? createdDateToStartMs(created, session.meta.createdDateIsEnd === true, sessionDurationMs(session))
+      : NaN
+    const unwrap = utcDayUnwrapper()
+    let dayBase: number | null = null
+    let prevTod = 0
+    let utcDateStr = created ? ddmmyy(startMs) : '010100'
+    const utcDateAt = (i: number): string => {
+      if (!created) return utcDateStr
+      const tod =
+        ((get(cUtcHh, i) * 60 + get(cUtcMm, i)) * 60 + get(cUtcSs, i)) * 1000 + get(cUtcMs, i)
+      // An all-zero clock is no clock, unless midnight is really due.
+      if (tod === 0 && prevTod < DAY_MS - 1000) return utcDateStr
+      prevTod = tod
+      const t = unwrap(tod)
+      if (dayBase === null) {
+        const since = timeCh ? timeCh[i] - timeCh[0] : i * stepMs
+        const rowMs = startMs + (Number.isFinite(since) ? since : 0)
+        dayBase = Math.round((rowMs - t) / DAY_MS) * DAY_MS
+      }
+      utcDateStr = ddmmyy(dayBase + t)
+      return utcDateStr
+    }
 
     const timeStrAt = (i: number): string => {
       if (hasUtc) {
@@ -181,8 +207,7 @@ export class Rc3NmeaExporter implements Exporter {
         const ms = padInt(get(cUtcMs, i), 3)
         return `${hh}${mm}${ss}.${ms}`
       }
-      const elapsed = (timeCh ? timeCh[i] : i * stepMs) - t0
-      const d = new Date(nowMs + elapsed)
+      const d = new Date(nowMs + elapsedAt(i))
       return (
         padInt(d.getUTCHours(), 2) +
         padInt(d.getUTCMinutes(), 2) +
@@ -205,6 +230,8 @@ export class Rc3NmeaExporter implements Exporter {
         const speedKnots = get(cGpsSpeed, i) * 0.539957
         const lat = `${padInt(fix.latDeg, 2)}${fmtMin(fix.latMin)}`
         const lon = `${padInt(fix.lonDeg, 3)}${fmtMin(fix.lonMin)}`
+
+        const dateStr = hasUtc ? utcDateAt(i) : ddmmyy(nowMs + elapsedAt(i))
 
         const ggaBody =
           `GPGGA,${timeStr},${lat},${fix.latNs},${lon},${fix.lonEw},1,,,,M,,M,,`

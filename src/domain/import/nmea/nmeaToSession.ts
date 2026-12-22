@@ -1,32 +1,7 @@
 import { parseNmea } from './NmeaReader'
 import { LogSession } from '@/domain/model/LogSession'
 import type { Channel } from '@/domain/model/types'
-
-const DAY_MS = 86_400_000
-/** How late (ms) an out-of-order sentence from before midnight may arrive. */
-const STRAGGLER_MS = 60_000
-
-/**
- * RMC times are milliseconds within the UTC day; unwrap them into one running
- * axis. Only a drop of more than half a day is a midnight rollover, so a
- * slightly out-of-order sentence stays where it is.
- */
-function unwrapUtcDay(timesOfDay: readonly number[]): number[] {
-  let day = 0
-  let prev = NaN
-  return timesOfDay.map((tod) => {
-    if (!Number.isFinite(tod)) return NaN
-    let t = tod + day * DAY_MS
-    if (t < prev - DAY_MS / 2) {
-      day++
-      t += DAY_MS
-    } else if (t > prev + DAY_MS - STRAGGLER_MS) {
-      return t - DAY_MS // late sentence from the previous day
-    }
-    prev = t
-    return t
-  })
-}
+import { utcDayUnwrapper } from '@/domain/model/utcDay'
 
 export function nmeaToSession(text: string): LogSession {
   const { fixes, exportMetadata } = parseNmea(text)
@@ -37,7 +12,7 @@ export function nmeaToSession(text: string): LogSession {
   const speed = new Float32Array(n)
   const course = new Float32Array(n)
   if (n > 0) {
-    const unwrapped = unwrapUtcDay(fixes.map((f) => f.timeMs))
+    const unwrapped = fixes.map((f) => f.timeMs).map(utcDayUnwrapper())
     const t0 = unwrapped[0]
     for (let i = 0; i < n; i++) {
       time[i] = unwrapped[i] - t0
