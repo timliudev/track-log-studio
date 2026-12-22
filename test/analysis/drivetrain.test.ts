@@ -576,6 +576,20 @@ describe('estimateClutchEngagementRpm — launch after a long wait', () => {
   })
 })
 
+describe('detectGearPlateaus — long plateaus', () => {
+  it('clusters 200k samples of one gear without quadratic cost', () => {
+    const n = 200_000
+    const ratios = Float64Array.from({ length: n }, (_, i) => 8 + (i % 100) * 0.0001)
+    const started = performance.now()
+    const plateaus = detectGearPlateaus(ratios)
+    // Linear work is well under a second; the per-push re-summing took ~40 s.
+    expect(performance.now() - started).toBeLessThan(10_000)
+    expect(plateaus).toHaveLength(1)
+    expect(plateaus[0].sampleCount).toBe(n)
+    expect(plateaus[0].ratio).toBeCloseTo(8.00495, 6)
+  }, 120_000)
+})
+
 describe('estimateCircumferenceFromLog', () => {
   /** Build a synthetic multi-gear log at a known TRUE circumference: for each
    *  gear's total reduction, sweep engine RPM 5000..9000 and derive the

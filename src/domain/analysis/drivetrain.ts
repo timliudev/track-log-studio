@@ -583,16 +583,19 @@ function clusterSorted1d(sortedValues: readonly number[], toleranceFrac: number)
   const clusters: number[][] = []
   if (sortedValues.length === 0) return clusters
   let current: number[] = [sortedValues[0]]
-  let currentMean = sortedValues[0]
+  let currentSum = sortedValues[0]
+  let currentMean = currentSum
   for (let i = 1; i < sortedValues.length; i++) {
     const v = sortedValues[i]
     const rel = Math.abs(v - currentMean) / currentMean
     if (rel <= toleranceFrac) {
       current.push(v)
-      currentMean = current.reduce((a, b) => a + b, 0) / current.length
+      currentSum += v
+      currentMean = currentSum / current.length
     } else {
       clusters.push(current)
       current = [v]
+      currentSum = v
       currentMean = v
     }
   }
