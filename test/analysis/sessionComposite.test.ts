@@ -144,7 +144,7 @@ describe('buildCompositeSession', () => {
     expect(lap.slice(5)).toEqual([2, 3, 4])
   })
 
-  it('detectLapsByChannel recovers laps from BOTH segments across the composite seam', () => {
+  it('detectLapsByChannel recovers laps from BOTH segments and no connector across the seam', () => {
     // Segment A: 2 complete laps (finish at idx 3 and 5) + trailing out-lap.
     const a = makeSegment({
       timeMs: [0, 100, 200, 300, 400, 500],
@@ -161,23 +161,22 @@ describe('buildCompositeSession', () => {
     })
 
     const result = buildCompositeSession([a, b])!
-    const composite = new LogSession(result.channels, { formatId: 'rcnx', createdDate: null, headerInfo: {} })
+    const composite = new LogSession(result.channels, {
+      formatId: 'rcnx',
+      createdDate: null,
+      headerInfo: {},
+      seamRows: result.seamRows,
+    })
+    expect(result.seamRows).toEqual([6])
     const timeMs = new Float64Array(composite.timeChannel!.data)
 
     const laps = detectLapsByChannel(composite, timeMs)
     // A's 2 real laps + B's 1 real lap are ALL recovered (nothing lost at the
-    // seam, the property this module guarantees) — PLUS one harmless
-    // "connector" interval spanning the seam itself (see module doc: pairing
-    // consecutive boundaries is inherent to detectLapsByChannel and has no
-    // concept of segments, so segment A's own trailing out-lap boundary pairs
-    // with segment B's own first lap-start boundary into one extra interval).
-    expect(laps).toHaveLength(4)
-    expect(laps[0]).toMatchObject({ startIdx: 1, endIdx: 3 }) // A's lap 1
-    expect(laps[1]).toMatchObject({ startIdx: 3, endIdx: 5 }) // A's lap 2
-    // The connector straddles the segment seam (A occupies rows [0,6)).
-    expect(laps[2].startIdx).toBeLessThan(result.segmentRowCounts[0])
-    expect(laps[2].endIdx).toBeGreaterThanOrEqual(result.segmentRowCounts[0])
-    expect(laps[3]).toMatchObject({ startIdx: 7, endIdx: 9 }) // B's lap 1, translated into composite indices
+    // seam), and the boundary pair spanning the seam is not a lap.
+    expect(laps).toHaveLength(3)
+    expect(laps[0]).toMatchObject({ index: 0, startIdx: 1, endIdx: 3 }) // A's lap 1
+    expect(laps[1]).toMatchObject({ index: 1, startIdx: 3, endIdx: 5 }) // A's lap 2
+    expect(laps[2]).toMatchObject({ index: 2, startIdx: 7, endIdx: 9 }) // B's lap 1, in composite indices
   })
 
   it('default monotonicCounterChannels is exactly IR_LapNumber', () => {

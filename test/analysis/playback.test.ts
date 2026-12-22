@@ -171,3 +171,19 @@ describe('interpolateSample', () => {
     expect(interpolateSample(px, py, n, undefined, 0.5)).toBeNull()
   })
 })
+
+describe('advanceByTime across a composite seam (F4)', () => {
+  // Rows 0..2 then, an hour later, rows 3..5.
+  const timeMs = new Float64Array([0, 1000, 2000, 3_600_000, 3_601_000, 3_602_000])
+  const domain: PlaybackDomain = { startIdx: 0, endIdx: 5 }
+
+  it('steps over the unrecorded gap instead of playing through it', () => {
+    expect(advanceByTime(domain, timeMs, { idx: 2, frac: 0 }, 16, 1, [3])).toEqual({ idx: 3, frac: 0 })
+    expect(advanceByTime(domain, timeMs, { idx: 0, frac: 0 }, 5000, 1, [3])).toEqual({ idx: 3, frac: 0 })
+    expect(advanceByTime(domain, timeMs, { idx: 3, frac: 0 }, 1500, 1, [3])).toEqual({ idx: 4, frac: 0.5 })
+  })
+
+  it('without seams, keeps following the recording time (logging pauses included)', () => {
+    expect(advanceByTime(domain, timeMs, { idx: 2, frac: 0 }, 16, 1).idx).toBe(2)
+  })
+})

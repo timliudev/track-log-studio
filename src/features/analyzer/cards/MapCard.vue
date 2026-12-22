@@ -137,7 +137,7 @@ function stepPlay(deltaMs: number): void {
     stopPlay()
     return
   }
-  const next = advanceByTime(d, tm, playPos, deltaMs, PLAY_SPEED)
+  const next = advanceByTime(d, tm, playPos, deltaMs, PLAY_SPEED, track.value?.seamRows)
   playPos = next
   setCursorAt(next.idx, reducedMotion ? 0 : next.frac)
   if (next.idx >= d.endIdx) stopPlay()

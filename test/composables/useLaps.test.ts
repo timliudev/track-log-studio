@@ -13,6 +13,7 @@ import { LogSession } from '@/domain/model/LogSession'
 import type { Channel } from '@/domain/model/types'
 import type { Lap } from '@/domain/model/Lap'
 import type { LapLine } from '@/domain/analysis/laps'
+import { circuitLine, circuitSegment, composite, HOUR_MS, LAP_MS } from '../fixtures/compositeCircuit'
 
 function channel(name: string, data: number[]): Channel {
   return { name, rawName: name, description: undefined, data: new Float32Array(data) }
@@ -420,5 +421,35 @@ describe('useLaps auto band re-suggestion on start/finish line changes (B58 part
 
     expect(lapStore.lapTimeBand).toEqual(bandBeforeSwap)
     expect(lapStore.lapTimeBandOrigin).toBe(originBeforeSwap)
+  })
+})
+
+describe('useLaps with a composite record (F4)', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  it('never lists the lunch break as a lap, from either lap source or the no-line summary', async () => {
+    const files = useFileStore()
+    const analyzer = useAnalyzerStore()
+    const lapStore = useLapStore()
+    analyzer.activeFileId = files.addMergedSession('day.rcnx', composite([
+      circuitSegment({ fromTurns: -0.25, toTurns: 2.25, startMs: 0 }),
+      circuitSegment({ fromTurns: -0.25, toTurns: 1.25, startMs: HOUR_MS }),
+    ]))
+    const { laps } = useLaps()
+    lapStore.setLine(circuitLine)
+
+    for (const source of ['line', 'ecu'] as const) {
+      lapStore.setSource(source)
+      await nextTick()
+      expect(laps.value.map((l) => l.index)).toEqual([0, 1, 2])
+      for (const lap of laps.value) expect(Math.abs(lap.lapTimeMs - LAP_MS)).toBeLessThan(500)
+    }
+
+    lapStore.setSource('line')
+    lapStore.clearLine()
+    await nextTick()
+    // Two per-segment spans, each only as long as its own recording.
+    expect(laps.value).toHaveLength(2)
+    for (const span of laps.value) expect(span.lapTimeMs).toBeLessThan(3 * LAP_MS)
   })
 })

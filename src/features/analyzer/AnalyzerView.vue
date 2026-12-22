@@ -27,7 +27,7 @@ import { PARTS } from '@/domain/units/suspension'
 import { isFlagEnabled } from '@/config/featureFlags'
 import { CARD_GROUPS, STATIC_CARD_GROUP } from '@/domain/layout/cardGroups'
 import type { CardDataContext } from '@/domain/layout/cardDataAvailability'
-import type { LapLine } from '@/domain/analysis/laps'
+import { spansSeam, type LapLine } from '@/domain/analysis/laps'
 import { lapColor } from './lapColors'
 import { xRangeToFocusIndices } from '@/domain/analysis/focusRange'
 import { resolveSpeedChannel } from '@/domain/analysis/cornerSpeed'
@@ -295,14 +295,15 @@ const accelResults = computed<AccelSegment[]>(() => {
   if (!ch) return []
   const cumDist = cumulativeDistanceM(tk.lat, tk.lon, tk.valid)
   const cond = analyzer.accelCondition
-  if (cond.kind === 'distance') {
-    if (!(cond.distanceM > 0)) return []
-    return fastestDistanceFromLaunch(cumDist, tMs, ch.data, {
-      distanceM: cond.distanceM,
-      entrySpeedKmh: cond.entrySpeedKmh,
-    })
-  }
-  return fastestSpeedSegment(tMs, ch.data, cumDist, { fromKmh: cond.fromKmh, toKmh: cond.toKmh })
+  if (cond.kind === 'distance' && !(cond.distanceM > 0)) return []
+  const found = cond.kind === 'distance'
+    ? fastestDistanceFromLaunch(cumDist, tMs, ch.data, {
+        distanceM: cond.distanceM,
+        entrySpeedKmh: cond.entrySpeedKmh,
+      })
+    : fastestSpeedSegment(tMs, ch.data, cumDist, { fromKmh: cond.fromKmh, toKmh: cond.toKmh })
+  // F4: a run cannot continue across a composite seam.
+  return found.filter((segment) => !spansSeam(segment, tk.seamRows))
 })
 
 // Focus a found segment: zoom the shared xRange to its span (same
