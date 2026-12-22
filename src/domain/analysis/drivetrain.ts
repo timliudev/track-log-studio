@@ -583,16 +583,19 @@ function clusterSorted1d(sortedValues: readonly number[], toleranceFrac: number)
   const clusters: number[][] = []
   if (sortedValues.length === 0) return clusters
   let current: number[] = [sortedValues[0]]
-  let currentMean = sortedValues[0]
+  let currentSum = sortedValues[0]
+  let currentMean = currentSum
   for (let i = 1; i < sortedValues.length; i++) {
     const v = sortedValues[i]
     const rel = Math.abs(v - currentMean) / currentMean
     if (rel <= toleranceFrac) {
       current.push(v)
-      currentMean = current.reduce((a, b) => a + b, 0) / current.length
+      currentSum += v
+      currentMean = currentSum / current.length
     } else {
       clusters.push(current)
       current = [v]
+      currentSum = v
       currentMean = v
     }
   }
@@ -909,13 +912,13 @@ export interface ClutchEngagementOptions {
 
 /**
  * Estimate 離合器接合轉速 (clutch engagement RPM): the engine RPM at the
- * moment road speed first rises sustainedly from a standstill. Scans for a
- * sample where speed is at/below `standstillSpeedKmh`, then confirms that
- * speed reaches `risingSpeedKmh` and stays at/above it for `sustainSamples`
- * consecutive samples afterward (filtering out momentary GPS jitter) — the
- * ENGAGEMENT RPM reported is the engine RPM at that initial standstill
- * sample (the RPM the clutch was slipping in/holding just before the bike
- * started moving), not the RPM once already underway.
+ * moment road speed first rises sustainedly from a standstill. A rise counts
+ * once speed reaches `risingSpeedKmh` and stays at/above it for
+ * `sustainSamples` consecutive samples (filtering out momentary GPS jitter) —
+ * the ENGAGEMENT RPM reported is the engine RPM at the LAST sample at/below
+ * `standstillSpeedKmh` before that rise (the RPM the clutch was slipping
+ * in/holding just before the bike started moving), not the RPM of an earlier
+ * idle wait and not the RPM once already underway. Single pass.
  *
  * This is a heuristic on launch behaviour, not a physical measurement — if a
  * session has no clean launch (e.g. never stops, or rider modulates the
@@ -936,31 +939,20 @@ export function estimateClutchEngagementRpm(
   const sustain = opts.sustainSamples ?? 5
   const n = Math.min(engineRpm.length, speedKmh.length)
 
+  let rpmAtStandstill = NaN
+  let run = 0
   for (let i = 0; i < n; i++) {
     const speed = speedKmh[i]
-    if (!Number.isFinite(speed) || speed > standstill) continue
-    const rpmAtStandstill = engineRpm[i]
-    if (!Number.isFinite(rpmAtStandstill) || rpmAtStandstill <= 0) continue
-
-    // Look ahead for a sustained rise above `rising`.
-    let sustainedFrom = -1
-    let run = 0
-    for (let j = i + 1; j < n; j++) {
-      const s = speedKmh[j]
-      if (Number.isFinite(s) && s >= rising) {
-        run++
-        if (run >= sustain) {
-          sustainedFrom = j - sustain + 1
-          break
-        }
-      } else if (Number.isFinite(s) && s <= standstill) {
-        // Still stopped — keep waiting at this same standstill sample's RPM.
-        run = 0
-      } else {
-        run = 0
-      }
+    if (Number.isFinite(speed) && speed >= rising && Number.isFinite(rpmAtStandstill)) {
+      run++
+      if (run >= sustain) return rpmAtStandstill
+      continue
     }
-    if (sustainedFrom >= 0) return rpmAtStandstill
+    run = 0
+    if (Number.isFinite(speed) && speed <= standstill) {
+      const rpm = engineRpm[i]
+      if (Number.isFinite(rpm) && rpm > 0) rpmAtStandstill = rpm
+    }
   }
   return NaN
 }
