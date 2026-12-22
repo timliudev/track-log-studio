@@ -209,6 +209,49 @@ function vboCoords(session: LogSession, n: number): { lat: number[]; lon: number
 }
 
 /**
+ * A zero clock this close (seconds) to the elapsed-time prediction of midnight
+ * is taken as a real 00:00:00.000 fix, not as a missing one.
+ */
+const MIDNIGHT_TOLERANCE_S = 0.15
+
+/**
+ * Seconds-of-day for the rows whose GPS UTC clock is all-zero (no fix): the
+ * last good UTC plus the elapsed time since it, or, for leading rows, the first
+ * good UTC minus the time still to go. NaN = the row's own clock is usable.
+ * Writing those rows as 000000.000 made the time column run backwards.
+ */
+function fillUtcGaps(
+  n: number,
+  goodSod: (i: number) => number | null,
+  rowMs: (i: number) => number,
+): Float64Array {
+  const out = new Float64Array(n).fill(NaN)
+  let anchor = 0
+  while (anchor < n && goodSod(anchor) === null) anchor++
+  if (anchor === n) return out
+  for (let i = 0; i < n; i++) {
+    if (goodSod(i) !== null) {
+      anchor = i
+      continue
+    }
+    const sod = goodSod(anchor)! + (rowMs(i) - rowMs(anchor)) / 1000
+    const wrapped = ((sod % 86400) + 86400) % 86400
+    if (Math.min(wrapped, 86400 - wrapped) > MIDNIGHT_TOLERANCE_S) out[i] = wrapped
+  }
+  return out
+}
+
+/** Seconds-of-day → VBO `HHMMSS.sss` (rounded to ms first, so never "60.000"). */
+function formatVboSod(sod: number): string {
+  const total = Math.round(sod * 1000) % 86_400_000
+  return (
+    padInt(Math.floor(total / 3_600_000), 2) +
+    padInt(Math.floor(total / 60_000) % 60, 2) +
+    padFloat((total % 60_000) / 1000, 6, 3)
+  )
+}
+
+/**
  * Comments must never contain '[' or ']': a line like "...[header]..." is read
  * by Circuit Tools as a VBO section marker, so its parser re-enters section
  * parsing mid-comments and hangs. Replace any brackets with parentheses.
@@ -501,8 +544,22 @@ export function convertToVbo(
     hasUtc = anyNonZero
   }
 
+  const rowMs = (i: number): number => (timeCh ? cell(timeCh, i) : i * stepMs)
+  const utcFill = hasUtc
+    ? fillUtcGaps(
+        n,
+        (i) => {
+          const sod =
+            cell(cUtcHh, i) * 3600 + cell(cUtcMm, i) * 60 + cell(cUtcSs, i) + cell(cUtcMs, i) / 1000
+          return sod === 0 ? null : sod
+        },
+        rowMs,
+      )
+    : null
+
   const vboTime = (i: number): string => {
-    if (hasUtc) {
+    if (utcFill) {
+      if (!Number.isNaN(utcFill[i])) return formatVboSod(utcFill[i])
       return (
         padInt(cell(cUtcHh, i), 2) +
         padInt(cell(cUtcMm, i), 2) +
