@@ -11,9 +11,11 @@ import { useI18n } from 'vue-i18n'
 import type uPlot from 'uplot'
 import { useSessionMerge, NUDGE_STEP_MS } from '@/composables/useSessionMerge'
 import UPlotChart from '@/components/UPlotChart.vue'
+import { useFileStore } from '@/stores/fileStore'
 
 const { t } = useI18n()
 const merge = useSessionMerge()
+const fileStore = useFileStore()
 
 const mergedName = ref<string | null>(null)
 
@@ -38,11 +40,18 @@ const overlayAxes = computed<uPlot.Axis[]>(() => [
 ])
 
 // Any change to the picked sessions invalidates a previous alignment/merge
-// result — re-picking is a deliberate "start over" action.
-watch([merge.baseId, merge.gpsId], () => {
-  merge.alignment.value = null
-  mergedName.value = null
-})
+// result — re-picking is a deliberate "start over" action. The sessions are
+// watched as well as the ids: a record can load another session in place.
+const picked = (id: number | null) => (id == null ? undefined : fileStore.getSession(id))
+watch(
+  [merge.baseId, merge.gpsId, () => picked(merge.baseId.value), () => picked(merge.gpsId.value)],
+  () => {
+    merge.alignment.value = null
+    merge.offsetMs.value = null
+    merge.lastError.value = null
+    mergedName.value = null
+  },
+)
 
 function onMerge(): void {
   const id = merge.merge()
