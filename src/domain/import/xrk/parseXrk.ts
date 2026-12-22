@@ -54,6 +54,7 @@ interface RawSample {
 /** A 56-byte GPS ECEF record. */
 interface GpsRecord {
   tc: number
+  fix: number // receiver fix type, 0 = none
   x: number // cm
   y: number
   z: number
@@ -294,6 +295,7 @@ function scan(bytes: Uint8Array): ScanResult {
       } else if (token === 'GPS' && hlen >= 44) {
         gps.push({
           tc: dv.getInt32(payloadOff + 0, true),
+          fix: dv.getUint8(payloadOff + 14),
           x: dv.getInt32(payloadOff + 16, true),
           y: dv.getInt32(payloadOff + 20, true),
           z: dv.getInt32(payloadOff + 24, true),
@@ -558,8 +560,9 @@ export function parseXrk(bytes: Uint8Array): LogSession {
   }
 
   // --- GPS channels (resampled onto the master axis) ---
-  if (scanned.gps.length > 0) {
-    emitGps(scanned.gps, timeOffset, axis, rowCount, out, uniqueName)
+  const gps = usableGps(scanned.gps)
+  if (gps.length > 0) {
+    emitGps(gps, timeOffset, axis, rowCount, out, uniqueName)
   }
 
   // --- meta ---
@@ -579,6 +582,25 @@ export function parseXrk(bytes: Uint8Array): LogSession {
 
   const logMeta: LogMeta = { formatId: 'xrk', createdDate, headerInfo }
   return new LogSession(out, logMeta)
+}
+
+/** Bounds (m) on a surface position's distance from the Earth's centre. */
+const MIN_EARTH_RADIUS_M = 6_300_000
+const MAX_EARTH_RADIUS_M = 6_450_000
+
+/**
+ * Drop records without a position: an impossible ECEF radius (an all-zero one
+ * would read as latitude 90), or fix type 0. The fix byte (offset 14, where
+ * u-blox NAV-SOL puts gpsFix) is only trusted when the file shows it filled in,
+ * i.e. some record reports a 2D/3D fix.
+ */
+function usableGps(gps: GpsRecord[]): GpsRecord[] {
+  const fixByteFilled = gps.some((g) => g.fix >= 2 && g.fix <= 4)
+  return gps.filter((g) => {
+    const radius = Math.hypot(g.x, g.y, g.z) / 100
+    if (radius < MIN_EARTH_RADIUS_M || radius > MAX_EARTH_RADIUS_M) return false
+    return !(fixByteFilled && g.fix === 0)
+  })
 }
 
 /** Convert GPS ECEF records to lat/lon/alt/speed channels on the master axis. */
